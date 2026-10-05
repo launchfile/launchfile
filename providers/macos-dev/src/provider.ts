@@ -93,6 +93,8 @@ import {
 	macosErrorKey,
 	macosLaunchError,
 	type PhaseContext,
+	UnsuppliedRequiredEnvError,
+	type UnsuppliedRequiredVar,
 } from "./errors.js";
 import { registerSensitiveEnv, registerSuppliedEnv } from "./env-secrets.js";
 
@@ -769,7 +771,7 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	// directories, resources, ports, runtimes, or processes exist. No prompt: a
 	// non-interactive invocation must fail by name, not hang on stdin.
 	const operatorEnv: Record<string, Record<string, string>> = {};
-	const missingRequired: { component: string; key: string; sensitive: boolean }[] = [];
+	const missingRequired: UnsuppliedRequiredVar[] = [];
 	for (const [name, component] of Object.entries(launch.components)) {
 		// A `requires:` binding injects only when this provider can provision the
 		// resource behind it; `supports:` is provisioned only under --with-optional
@@ -794,18 +796,7 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	for (const supplied of Object.values(operatorEnv)) registerSuppliedEnv(supplied);
 
 	if (missingRequired.length > 0) {
-		console.error(
-			`\nCannot launch: ${missingRequired.length} required environment variable${missingRequired.length === 1 ? "" : "s"} had no value.`,
-		);
-		for (const { component, key, sensitive } of missingRequired) {
-			console.error(`  - ${component}: ${key}${sensitive ? " (sensitive)" : ""}`);
-		}
-		console.error(
-			"\nThe Launchfile declares them `required:` with no `default:`, `generator:`, or resource",
-		);
-		console.error("binding, so you supply them. Set them in the environment and run `up` again, e.g.");
-		console.error(`  ${missingRequired[0]!.key}=<value> launch up`);
-		process.exit(1);
+		throw new UnsuppliedRequiredEnvError(missingRequired, failure());
 	}
 
 	// 2d. Operator-supplied storage (D-50 rules 1–2), settled here — before

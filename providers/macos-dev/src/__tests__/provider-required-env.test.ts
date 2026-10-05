@@ -2,10 +2,17 @@
  * The `up` and `env` branches of PROVIDERS.md §10 rule 8 in this provider (D-52).
  *
  * `up` must fail by name before it provisions anything, and its operator channel
- * — the launching environment — must be read EXPLICITLY, so the value reaches
- * `release` as well as `start` and shows up in `env`. Before this change the
- * only way a value arrived was the `...process.env` spread on the pm2
- * registration, which `release` never saw and `env` could not print.
+ * — the launching environment — is read EXPLICITLY, so the value reaches
+ * `release` as well as `start` and shows up in `env`; the `...process.env`
+ * spread on the pm2 registration is incidental inheritance that `release`
+ * never sees and `env` cannot print.
+ *
+ * The refusal is a `LaunchError` (#663): it carries a `resolve`-phase record
+ * with `unsupplied[]` — names only — under the same key the health-phase record
+ * uses, so the CLI persists it for `diagnose` instead of leaving an older,
+ * unrelated failure on disk. Every value the operator channel supplies is
+ * registered with the redactor as it arrives, `sensitive: true` or not, before
+ * the refusal (or anything after it) can capture a string (D-18).
  *
  * `env` must report an unsupplied var without emitting a bare `KEY=` line: its
  * output is designed to be `eval`'d, and an empty export re-creates the exact
@@ -29,6 +36,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isLaunchError } from "@launchfile/sdk";
 
 const shellCalls: string[] = [];
 const releaseEnvs: (Record<string, string> | undefined)[] = [];
@@ -87,6 +95,8 @@ vi.mock("../process-manager.js", () => ({
 }));
 
 const { launchUp, launchEnv } = await import("../provider.js");
+const { macosErrorKey, UnsuppliedRequiredEnvError } = await import("../errors.js");
+const { clearRegisteredSecrets, REDACTED, redactSecrets } = await import("../redact.js");
 
 const RELEASE_AND_START = `
 name: app
@@ -114,6 +124,38 @@ commands:
   start: "node server.js"
 `;
 
+/** One component supplied, one not: the refusal fires with a value already in hand. */
+const SUPPLIED_AND_MISSING = `
+name: app
+runtime: node
+env:
+  SITE_URL:
+    required: true
+  ADMIN_TOKEN:
+    required: true
+    sensitive: true
+commands:
+  start: "node server.js"
+`;
+
+/** Two components, each missing its own variable, so a selector can leave one out. */
+const TWO_COMPONENTS = `
+name: app
+components:
+  web:
+    runtime: node
+    commands: { start: "node web.js" }
+    env:
+      SITE_URL:
+        required: true
+  worker:
+    runtime: node
+    commands: { start: "node worker.js" }
+    env:
+      QUEUE_URL:
+        required: true
+`;
+
 let projectDir: string;
 
 function writeLaunchfile(yaml: string): void {
@@ -133,6 +175,7 @@ describe("macos-dev up/env — unsupplied required env (rule 8, D-52)", () => {
 		projectDir = mkdtempSync(join(tmpdir(), "lf-macos-required-env-"));
 		delete process.env.SITE_URL;
 		delete process.env.ADMIN_TOKEN;
+		delete process.env.QUEUE_URL;
 		vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
 			consoleLogs.push(args.map(String).join(" "));
 		});
@@ -149,35 +192,91 @@ describe("macos-dev up/env — unsupplied required env (rule 8, D-52)", () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks();
+		clearRegisteredSecrets();
 		rmSync(projectDir, { recursive: true, force: true });
 		delete process.env.SITE_URL;
 		delete process.env.ADMIN_TOKEN;
+		delete process.env.QUEUE_URL;
 	});
 
 	const stderr = () => consoleErrors.join("\n");
 	const stdout = () => consoleLogs.join("\n");
 
+	/** Run `up` against the written Launchfile and return the refusal it throws. */
+	async function refusal(
+		opts: { components?: string[] } = {},
+	): Promise<InstanceType<typeof UnsuppliedRequiredEnvError>> {
+		const err = await launchUp({ projectDir, ...opts }).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(UnsuppliedRequiredEnvError);
+		return err as InstanceType<typeof UnsuppliedRequiredEnvError>;
+	}
+
 	// 14
-	it("up fails naming the component and the variable", async () => {
+	it("up throws the refusal naming the component and the variable, and does not exit itself", async () => {
 		writeLaunchfile(RELEASE_AND_START);
-		await expect(launchUp({ projectDir })).rejects.toThrow("__exit__1");
-		expect(exitCode).toBe(1);
-		expect(stderr()).toContain("default: SITE_URL");
+		const err = await refusal();
+		expect(err.message).toContain("Cannot launch: 1 required environment variable had no value.");
+		expect(err.message).toContain("  - default: SITE_URL");
+		expect(err.message).toContain("  SITE_URL=<value> launch up");
+		// The entry points print the message and exit; the provider only throws.
+		expect(exitCode).toBeUndefined();
+		expect(stderr()).toBe("");
 	});
 
 	it("up marks a sensitive variable without printing any value", async () => {
 		writeLaunchfile(SENSITIVE);
-		await expect(launchUp({ projectDir })).rejects.toThrow("__exit__1");
-		expect(stderr()).toContain("ADMIN_TOKEN (sensitive)");
+		const err = await refusal();
+		expect(err.message).toContain("  - default: ADMIN_TOKEN (sensitive)");
 	});
 
 	it("up fails before provisioning or starting anything", async () => {
 		writeLaunchfile(RELEASE_AND_START);
-		await expect(launchUp({ projectDir })).rejects.toThrow("__exit__1");
+		await refusal();
 		// No provisioning shell call (pg_isready, psql, createdb, ...) ran.
 		expect(shellCalls).toEqual([]);
 		expect(startRegistrations).toEqual([]);
 		expect(writtenEnvFiles(projectDir)).toEqual([]);
+	});
+
+	it("is a LaunchError carrying a resolve-phase record with unsupplied[] — names only (#663)", async () => {
+		writeLaunchfile(SENSITIVE);
+		const err = await refusal();
+		expect(isLaunchError(err)).toBe(true);
+		expect(err.expectedRefusal).toBe(true);
+		// The key the health-phase record is filed under, so the two supersede
+		// each other and `diagnose` shows whichever happened last.
+		expect(err.context.key).toBe(macosErrorKey(projectDir));
+		expect(err.context.app).toBe("app");
+		expect(err.context.provider).toBe("macos-dev");
+		expect(err.context.phase).toBe("resolve");
+		expect(err.context.unsupplied).toEqual([{ component: "default", variable: "ADMIN_TOKEN" }]);
+		expect(err.context.message).toBe(err.message);
+		// The `sensitive` flag stays on the message; the record holds names only.
+		expect(JSON.stringify(err.context.unsupplied)).not.toContain("sensitive");
+	});
+
+	it("registers every operator value it reads before the refusal can capture anything (D-18)", async () => {
+		writeLaunchfile(SUPPLIED_AND_MISSING);
+		// SITE_URL is not `sensitive: true`; it registers all the same.
+		process.env.SITE_URL = "https://wiki.example.com";
+		const err = await refusal();
+		expect(err.context.unsupplied).toEqual([{ component: "default", variable: "ADMIN_TOKEN" }]);
+		expect(JSON.stringify(err.context)).not.toContain("https://wiki.example.com");
+		expect(redactSecrets("GET https://wiki.example.com -> 502")).toBe(`GET ${REDACTED} -> 502`);
+	});
+
+	it("bounds the record's unsupplied[] to the start-set, like the refusal itself", async () => {
+		writeLaunchfile(TWO_COMPONENTS);
+		const err = await refusal({ components: ["web"] });
+		expect(err.context.unsupplied).toEqual([{ component: "web", variable: "SITE_URL" }]);
+	});
+
+	it("does not refuse over a variable outside the start-set", async () => {
+		writeLaunchfile(TWO_COMPONENTS);
+		process.env.SITE_URL = "https://wiki.example.com";
+		// QUEUE_URL stays unsupplied, and worker is not selected.
+		await expect(launchUp({ projectDir, components: ["web"] })).resolves.toBeUndefined();
+		expect(startRegistrations.map((r) => r.name)).toEqual(["web"]);
 	});
 
 	// 15
@@ -204,6 +303,25 @@ describe("macos-dev up/env — unsupplied required env (rule 8, D-52)", () => {
 		process.env.ADMIN_TOKEN = "s3cret";
 		await expect(launchUp({ projectDir })).resolves.toBeUndefined();
 		expect(exitCode).toBeUndefined();
+	});
+
+	it("redacts a supplied value that is not sensitive, with no length floor (D-52, D-18)", async () => {
+		writeLaunchfile(RELEASE_AND_START);
+		process.env.SITE_URL = "https://wiki.example.com";
+		await launchUp({ projectDir });
+		expect(redactSecrets("GET https://wiki.example.com -> 502")).toBe(`GET ${REDACTED} -> 502`);
+	});
+
+	it("registers only the values it reads — not the rest of the operator's environment", async () => {
+		writeLaunchfile(RELEASE_AND_START);
+		process.env.SITE_URL = "https://wiki.example.com";
+		process.env.LF_UNRELATED_SHELL_VAR = "never-consulted-9c2d";
+		try {
+			await launchUp({ projectDir });
+			expect(redactSecrets("cwd never-consulted-9c2d")).toBe("cwd never-consulted-9c2d");
+		} finally {
+			delete process.env.LF_UNRELATED_SHELL_VAR;
+		}
 	});
 
 	// 16
