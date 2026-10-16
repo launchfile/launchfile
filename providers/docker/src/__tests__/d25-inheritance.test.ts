@@ -15,7 +15,7 @@ import { launchToCompose } from "../compose-generator.js";
 
 interface Service {
 	environment?: Record<string, string>;
-	command?: string;
+	command?: string[];
 	healthcheck?: { test: string[] };
 	restart?: string;
 }
@@ -79,7 +79,7 @@ describe("docker compose — D-25 top-level component fields are inherited into 
 		for (const name of ["web", "worker"]) {
 			const svc = service(all, name);
 			expect(svc.environment?.SHARED_FLAG).toBe("top");
-			expect(svc.command).toBe("serve --top");
+			expect(svc.command).toEqual(["sh", "-c", "serve --top"]);
 			expect(svc.healthcheck?.test).toEqual(["CMD-SHELL", "check --top"]);
 			expect(svc.restart).toBe("on-failure");
 		}
@@ -92,14 +92,14 @@ describe("docker compose — D-25 top-level component fields are inherited into 
 		expect(worker.environment?.WORKER_ONLY).toBe("own");
 		// Shallow replacement: the component's env replaces, never merges.
 		expect(worker.environment?.SHARED_FLAG).toBeUndefined();
-		expect(worker.command).toBe("work --own");
+		expect(worker.command).toEqual(["sh", "-c", "work --own"]);
 		expect(worker.healthcheck?.test).toEqual(["CMD-SHELL", "check --own"]);
 		expect(worker.restart).toBe("always");
 
 		const web = service(all, "web");
 		expect(web.environment?.SHARED_FLAG).toBe("top");
 		expect(web.environment?.WORKER_ONLY).toBeUndefined();
-		expect(web.command).toBe("serve --top");
+		expect(web.command).toEqual(["sh", "-c", "serve --top"]);
 		expect(web.healthcheck?.test).toEqual(["CMD-SHELL", "check --top"]);
 		expect(web.restart).toBe("on-failure");
 	});

@@ -2023,8 +2023,16 @@ export function launchToCompose(
 			service.depends_on = dependsOn;
 		}
 
+		// Compose splits a string `command:` into argv on whitespace, which drops
+		// everything after the first shell operator. The list form hands the
+		// whole string to `sh -c` (SPEC.md § Command interpretation) and keeps
+		// the image's ENTRYPOINT, which receives these three as its arguments.
 		if (component.commands?.start) {
-			service.command = shellSlotForCompose(component.commands.start.command);
+			service.command = [
+				"sh",
+				"-c",
+				shellSlotForCompose(component.commands.start.command),
+			];
 		}
 
 		if (component.health) {

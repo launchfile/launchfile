@@ -16,7 +16,7 @@ import { type ComposeOpts, launchToCompose } from "../compose-generator.js";
  */
 
 interface ComposeService {
-	command?: string;
+	command?: string[];
 	entrypoint?: string[];
 	environment?: Record<string, string>;
 	healthcheck?: { test: string[] };
@@ -49,6 +49,7 @@ components:
       command: 'test -n "$HOME_OF_WEB"'
 `;
 
+/** The shell text of `commands.start`, which compose receives as `sh -c <text>` (#781). */
 function startCommand(start: string): string | undefined {
 	const { doc } = generate(`
 name: probe776
@@ -58,7 +59,9 @@ components:
     commands:
       start: '${start}'
 `);
-	return serviceOf(doc, "probe776-web").command;
+	const command = serviceOf(doc, "probe776-web").command;
+	expect(command?.slice(0, 2)).toEqual(["sh", "-c"]);
+	return command?.[2];
 }
 
 describe("shell slots carry the command text verbatim (D-12, then one compose escape)", () => {
@@ -266,7 +269,7 @@ components:
 			expect(web.command).toEqual([
 				"sh",
 				"-c",
-				"echo start $$HOME_OF_WEB $$HOME_OF_WEB $${HOME_OF_WEB:-none}",
+				'sh -c "echo start $$HOME_OF_WEB $$HOME_OF_WEB $${HOME_OF_WEB:-none}"',
 			]);
 			expect(web.healthcheck?.test).toEqual([
 				"CMD-SHELL",
