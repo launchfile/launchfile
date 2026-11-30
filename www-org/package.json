@@ -19,14 +19,14 @@
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.4",
     "astro": "7.4.12",
-    "marked": "^18.2.1",
+    "marked": "^18.3.0",
     "satteri": "^0.11.7",
     "shiki": "^4.6.0",
     "tailwindcss": "^4.3.4"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "pagefind": "^1.6.0",
     "typescript": "^6.0.3"
   }
