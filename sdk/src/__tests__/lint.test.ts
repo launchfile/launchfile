@@ -699,16 +699,135 @@ env:
 		expect(warnings[0]).toContain("components.default.env.DB_HOST:");
 	});
 
-	it("does not warn on commands.*.command bare references (#227's scope)", () => {
-		const launch = readLaunch(`
+});
+
+describe("lintLaunch — command slots (D-next, #227)", () => {
+	const lintStart = (command: string): string[] =>
+		lintLaunch(
+			readLaunch(`
+name: acme
+image: api:latest
+requires: [postgres]
+commands:
+  start: ${JSON.stringify(command)}
+`),
+			{ suppressPortabilityWarnings: true },
+		);
+
+	it("warns on a bare shell variable and names the escaped form", () => {
+		expect(lintStart("test -f $CFG")).toEqual([
+			'(top-level): commands.start: "$CFG" names no value a command can read, so ' +
+				'the shell receives an empty string — did you mean the shell\'s own "$$CFG"?',
+		]);
+	});
+
+	it("names the fallback on a shell-style default", () => {
+		expect(lintStart("serve ${PORT:-8080}")).toEqual([
+			'(top-level): commands.start: "${PORT:-8080}" names no value a command can read, so ' +
+				'the shell always receives the fallback "8080" — did you mean the shell\'s own "$${PORT:-8080}"?',
+		]);
+	});
+
+	it.each(["$FILE.txt", "${VAR%.*}", "${#X}", "${1}", "$postgres", "$app"])(
+		"warns on %s, which no namespace or declared resource answers",
+		(reference) => {
+			const warnings = lintStart(`echo ${reference}`);
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain(`"$${reference}"`);
+		},
+	);
+
+	it.each([
+		"$$HOME",
+		"$${PORT:-8080}",
+		"echo $1 $? $(date) $$$$",
+		"psql $postgres.url",
+		"cli --url $app.url --key ${secrets.k|base64}",
+		"ls $storage.data.path $components.db.url",
+	])("stays silent for %s", (command) => {
+		expect(lintStart(command)).toEqual([]);
+	});
+
+	it("covers object-form commands and health.command, and names the component", () => {
+		const warnings = lintLaunch(
+			readLaunch(`
 name: acme
 components:
   api:
     image: api:latest
     commands:
-      bootstrap: "sh -c 'test -f $CFG'"
+      release: { command: "migrate $A" }
+    health: { command: "check $B" }
+`),
+			{ suppressPortabilityWarnings: true },
+		);
+		expect(warnings).toHaveLength(2);
+		expect(warnings[0]).toContain('api: commands.release: "$A"');
+		expect(warnings[1]).toContain('api: health.command: "$B"');
+	});
+
+	it("reads resources declared by any component", () => {
+		const launch = readLaunch(`
+name: acme
+components:
+  api: { image: "api:1", requires: [postgres] }
+  worker: { image: "api:1", commands: { start: "work $postgres.url" } }
 `);
 		expect(lintLaunch(launch, { suppressPortabilityWarnings: true })).toEqual([]);
+	});
+});
+
+describe("lintLaunch — unknown transforms (D-32, D-next)", () => {
+	const lintEnv = (value: string): string[] =>
+		lintLaunch(
+			readLaunch(`
+name: acme
+image: api:latest
+env:
+  X: ${JSON.stringify(value)}
+`),
+			{ suppressPortabilityWarnings: true },
+		);
+
+	it.each([
+		["$app.url|wc -c", "|wc", "${app.url}|wc"],
+		["curl $app.url||true", "||true", "${app.url}||true"],
+		["curl $app.url|| exit 1", "||", "${app.url}||"],
+		["${app.url|wc}", "|wc", "${app.url}|wc"],
+		["${app.url|wc:-x}", "|wc", "${app.url:-x}|wc"],
+		["$app.url|base64|wc", "|base64|wc", "${app.url}|base64|wc"],
+	])("warns on %s and shows the spelling that keeps the text", (value, dropped, kept) => {
+		const warnings = lintEnv(value);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain(`(top-level): env.X: "${dropped}" in "`);
+		expect(warnings[0]).toContain(`write "${kept}"`);
+	});
+
+	it.each([
+		"${app.url}|wc -c",
+		"$app.url | wc -c",
+		"${secrets.k|base64}",
+		"$secrets.k|hex",
+	])("stays silent for %s", (value) => {
+		expect(lintEnv(value)).toEqual([]);
+	});
+
+	it("covers command slots and set_env", () => {
+		const warnings = lintLaunch(
+			readLaunch(`
+name: acme
+image: api:latest
+requires:
+  - type: postgres
+    set_env: { DB: "$url|wc" }
+commands:
+  start: "echo $app.url|wc -c"
+`),
+			{ suppressPortabilityWarnings: true },
+		);
+		expect(warnings).toHaveLength(2);
+		expect(warnings[0]).toContain("requires[postgres].set_env.DB:");
+		expect(warnings[1]).toContain("commands.start:");
 	});
 });
 

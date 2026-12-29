@@ -236,15 +236,28 @@ export function endpointProperties(
 	return props;
 }
 
+/** One reference inside an expression, however it is spelled. */
+export interface ParsedReference {
+	path: string[];
+	fallback?: string;
+	transforms?: string[];
+	/**
+	 * The text from the first `|` on, present only when it names something other
+	 * than a defined transform (D-32): `|wc`, or the bare `||` of a shell
+	 * operator written against the reference. The resolver drops this text.
+	 */
+	unknownTransform?: string;
+}
+
 /** Result of parsing a set_env value */
 export type ParsedExpression =
 	| { kind: "literal"; value: string }
-	| { kind: "reference"; path: string[]; fallback?: string; transforms?: string[] }
+	| ({ kind: "reference" } & ParsedReference)
 	| { kind: "template"; parts: Array<TemplatePart> };
 
 export type TemplatePart =
 	| { kind: "text"; value: string }
-	| { kind: "ref"; path: string[]; fallback?: string; transforms?: string[] };
+	| ({ kind: "ref" } & ParsedReference);
 
 /**
  * Determine if a set_env value contains any $ references.
@@ -302,30 +315,38 @@ export function parseExpression(value: string): ParsedExpression {
 	// Allows pipe transforms: $prop|base64
 	const simpleMatch = WHOLE_VALUE_REF.exec(value);
 	if (simpleMatch) {
-		const { path, transforms } = splitTransforms(simpleMatch[1]!);
-		return { kind: "reference", path, ...(transforms.length > 0 && { transforms }) };
+		return { kind: "reference", ...splitTransforms(simpleMatch[1]!) };
 	}
 
 	// Check if entire string is a single ${prop} or ${prop:-default}
 	// Allows pipe transforms: ${prop|base64:-fallback}
 	const bracedSimple = WHOLE_VALUE_BRACED_REF.exec(value);
 	if (bracedSimple) {
-		const { path, transforms } = splitTransforms(bracedSimple[1]!);
 		// The default separator is ":-" so strip the leading "-"
 		const rawDefault = bracedSimple[2];
 		const fallback = rawDefault !== undefined && rawDefault.startsWith("-")
 			? rawDefault.slice(1)
 			: rawDefault;
-		return { kind: "reference", path, fallback, ...(transforms.length > 0 && { transforms }) };
+		return { kind: "reference", ...splitTransforms(bracedSimple[1]!), fallback };
 	}
 
 	// Complex template — contains ${...} or $prop embedded in a string
 	return parseTemplate(value);
 }
 
-/** Parse a complex template string with mixed text and expressions */
-function parseTemplate(value: string): ParsedExpression {
+/**
+ * Parse a complex template string with mixed text and expressions. Each
+ * reference is also appended to `references` with its source text.
+ */
+function parseTemplate(
+	value: string,
+	references: WrittenReference[] = [],
+): ParsedExpression {
 	const parts: TemplatePart[] = [];
+	const addReference = (written: string, ref: ParsedReference): void => {
+		parts.push({ kind: "ref", ...ref });
+		references.push({ ...ref, written });
+	};
 	let remaining = value;
 	let textBuffer = "";
 
@@ -353,15 +374,15 @@ function parseTemplate(value: string): ParsedExpression {
 
 			const inner = remaining.slice(2, closeIdx);
 			const defaultSep = inner.indexOf(":-");
-			if (defaultSep !== -1) {
-				const refPart = inner.slice(0, defaultSep);
-				const fallback = inner.slice(defaultSep + 2);
-				const { path, transforms } = splitTransforms(refPart);
-				parts.push({ kind: "ref", path, fallback, ...(transforms.length > 0 && { transforms }) });
-			} else {
-				const { path, transforms } = splitTransforms(inner);
-				parts.push({ kind: "ref", path, ...(transforms.length > 0 && { transforms }) });
-			}
+			addReference(
+				remaining.slice(0, closeIdx + 1),
+				defaultSep === -1
+					? splitTransforms(inner)
+					: {
+							...splitTransforms(inner.slice(0, defaultSep)),
+							fallback: inner.slice(defaultSep + 2),
+						},
+			);
 			remaining = remaining.slice(closeIdx + 1);
 			continue;
 		}
@@ -374,8 +395,7 @@ function parseTemplate(value: string): ParsedExpression {
 			}
 			const bareMatch = EMBEDDED_REF.exec(remaining);
 			if (bareMatch) {
-				const { path, transforms } = splitTransforms(bareMatch[1]!);
-				parts.push({ kind: "ref", path, ...(transforms.length > 0 && { transforms }) });
+				addReference(bareMatch[0], splitTransforms(bareMatch[1]!));
 				remaining = remaining.slice(bareMatch[0].length);
 				continue;
 			}
@@ -391,25 +411,40 @@ function parseTemplate(value: string): ParsedExpression {
 
 	// Simplify: single ref part → reference
 	if (parts.length === 1 && parts[0]!.kind === "ref") {
-		const ref = parts[0]!;
-		return { kind: "reference", path: ref.path, fallback: ref.fallback };
+		return { ...parts[0]!, kind: "reference" };
 	}
 
 	return { kind: "template", parts };
 }
 
+/** The transforms D-32 defines. Any other name after `|` leaves the value unchanged. */
+export const TRANSFORMS: ReadonlySet<string> = new Set(["base64", "hex"]);
+
 /** Split pipe transforms from a reference string: "secrets.key|base64" → { path, transforms: ["base64"] } */
-function splitTransforms(ref: string): { path: string[]; transforms: string[] } {
+function splitTransforms(ref: string): ParsedReference {
 	const pipeIdx = ref.indexOf("|");
-	if (pipeIdx === -1) {
-		return { path: parseDotPath(ref), transforms: [] };
-	}
-	const pathStr = ref.slice(0, pipeIdx);
-	const transformStr = ref.slice(pipeIdx + 1);
+	if (pipeIdx === -1) return { path: parseDotPath(ref) };
+	const names = ref.slice(pipeIdx + 1).split("|");
+	const transforms = names.filter(Boolean);
 	return {
-		path: parseDotPath(pathStr),
-		transforms: transformStr.split("|").filter(Boolean),
+		path: parseDotPath(ref.slice(0, pipeIdx)),
+		...(transforms.length > 0 && { transforms }),
+		...(names.some((name) => !TRANSFORMS.has(name)) && {
+			unknownTransform: ref.slice(pipeIdx),
+		}),
 	};
+}
+
+/** A parsed reference with the text it was written as: `$app.url|wc`, `${port:-5432}`. */
+export interface WrittenReference extends ParsedReference {
+	written: string;
+}
+
+/** Every reference in a value, in order, whatever the value's shape. */
+export function parseReferences(value: string): WrittenReference[] {
+	const references: WrittenReference[] = [];
+	parseTemplate(value, references);
+	return references;
 }
 
 /**
@@ -485,6 +520,63 @@ export function resolveExpression(
 			return applyTransforms(resolved, part.transforms);
 		})
 		.join("");
+}
+
+/** One thing a provider reports about a command it resolved (PROVIDERS.md §10 item 8). */
+export interface CommandReferenceIssue {
+	/**
+	 * `unresolved`: the reference names no value in the context, so its fallback
+	 * or `""` took its place. `unknown-transform`: the text after `|` names no
+	 * defined transform and was dropped, which is what a shell pipe written
+	 * against a bare reference looks like.
+	 */
+	kind: "unresolved" | "unknown-transform";
+	/** The reference as written: `$HOME`, `${PORT:-8080}`, `$app.url|wc`. */
+	reference: string;
+	/** The dropped text, from its `|`. Present on `unknown-transform` only. */
+	dropped?: string;
+}
+
+/** A command string ready for the shell, and what to report about it. */
+export interface ResolvedCommand {
+	command: string;
+	issues: CommandReferenceIssue[];
+}
+
+/**
+ * Resolve a command slot: any `commands.*` value, or `health.command` (D-next).
+ *
+ * The string resolves as {@link resolveExpression} resolves it, so a provider
+ * that uses this for every slot gives the shell the same text on each. A
+ * command has no enclosing resource, so `context.resource` is ignored and a
+ * single-segment `$NAME` never resolves; a shell variable is written `$$NAME`.
+ *
+ * A reference that falls back to its `:-default` is still an issue: in a
+ * command, `${PORT:-8080}` is almost always a shell default that needed `$$`.
+ *
+ * `command` carries live credentials wherever the string names a secret. A
+ * provider redacts it before it leaves the process (D-71).
+ */
+export function resolveCommand(
+	command: string,
+	context: ResolverContext,
+): ResolvedCommand {
+	const slotContext: ResolverContext = { ...context, resource: undefined };
+	const issues: CommandReferenceIssue[] = [];
+	for (const ref of parseReferences(command)) {
+		const reference = ref.written;
+		if (resolvePath(ref.path, slotContext) === undefined) {
+			issues.push({ kind: "unresolved", reference });
+		}
+		if (ref.unknownTransform !== undefined) {
+			issues.push({
+				kind: "unknown-transform",
+				reference,
+				dropped: ref.unknownTransform,
+			});
+		}
+	}
+	return { command: resolveExpression(command, slotContext), issues };
 }
 
 /**
