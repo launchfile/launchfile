@@ -9,7 +9,7 @@ description: "Open-source team communication platform"
 # may differ from relational databases. Replica set config and oplog access
 # cannot be expressed via requires.config today.
 
-image: rocket.chat:latest
+image: rocketchat/rocket.chat:8.8.1
 provides:
   - protocol: http
     port: 3000
