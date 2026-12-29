@@ -838,6 +838,18 @@ describe("launchfile escapes argv and saved state in every stderr echo (built CL
 	mkdirSync(app);
 	writeFileSync(join(app, "Launchfile"), "version: launch/v1\nname: app\nimage: alpine:3.20\n");
 
+	/** An app whose one component carries the hostile text in its name. */
+	function appWithComponent(bad: string): string {
+		const dir = mkdtempSync(join(root, "named-"));
+		const launch = {
+			version: "launch/v1",
+			name: "app",
+			components: { [`c-${bad}`]: { image: "alpine:3.20" } },
+		};
+		writeFileSync(join(dir, "Launchfile"), JSON.stringify(launch));
+		return dir;
+	}
+
 	const sites: Site[] = [
 		{
 			site: "resolve-target.ts: up target",
@@ -969,6 +981,25 @@ describe("launchfile escapes argv and saved state in every stderr echo (built CL
 			lineCount: 2,
 			// The macOS provider refuses to run without Homebrew before it reads
 			// the selector, and the CLI loads its built `dist/`.
+			skip: process.platform !== "darwin" || !existsSync(MACOS_DIST),
+		},
+		{
+			site: "docker provider.ts: component names from the Launchfile",
+			run: (bad) => ({
+				argv: ["up", "--dry-run", "--docker", "--components", "nope", appWithComponent(bad)],
+				home: empty(),
+			}),
+			echo: (s) => `  - "nope" matches no component. Available: c-${s}`,
+			lineCount: 2,
+		},
+		{
+			site: "macos-dev provider.ts: component names from the Launchfile",
+			run: (bad) => ({
+				argv: ["up", "--dry-run", "--native", "--components", "nope", appWithComponent(bad)],
+				home: empty(),
+			}),
+			echo: (s) => `  - "nope" matches no component. Available: c-${s}`,
+			lineCount: 2,
 			skip: process.platform !== "darwin" || !existsSync(MACOS_DIST),
 		},
 	];
