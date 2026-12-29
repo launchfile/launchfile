@@ -131,7 +131,7 @@ The file declares *intent*; the provider supplies *values* (P-11). A provider MU
 | `$app.*` — `url`, `host`, `port`, `name`, `authority`, `scheme`, `tls` | the app's own public address, computed from the provider's routing strategy | D-33, D-35 |
 | `$app.endpoints.<name>.*` — `url`, `host`, `port`, `scheme`, `authority`, `tls` | the public address of the named published endpoint, from the same derivation as `$app.*`; `""` where the provider publishes no per-endpoint address | **D-63** |
 | `$secrets.<name>` | an app-wide generated secret | D-18 |
-| `$components.<name>.*` | a sibling component's first declared `provides` entry, at the one in-network host address the provider supplies for that component | — |
+| `$components.<name>.*` — `host`, `port`, `url` | a sibling component's first declared `provides` entry, at the one in-network host address the provider supplies for that component; `url` takes its scheme from the entry's effective protocol (D-61) and is absent when that protocol names no URL scheme (`tcp`, `udp`, `grpc`) | D-66 rule 3 |
 | `$components.<name>.<endpoint>.*` — `host`, `port`, `protocol`, `url` | the same sibling endpoint identified by its D-6 `name`, registered for **every declared endpoint** independent of D-27 publication; `url` only when the endpoint's `protocol` names a URL scheme; `protocol`/`url` from the effective listener (D-61) | **D-66** |
 | `$storage.<name>.path` | the filesystem path the provider provisioned for the named volume | **D-39** |
 | `$<resource>.<prop>` / enclosing `$url`, `$host`, … | a provisioned resource's connection properties | D-7 |
