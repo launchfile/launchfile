@@ -133,6 +133,11 @@ export interface LaunchUpOpts {
 	 * handler is installed.
 	 */
 	detach?: boolean;
+	/**
+	 * Print the component log prefixes without ANSI colour. Colour is also off
+	 * when `NO_COLOR` is set or stdout is not a terminal.
+	 */
+	noColor?: boolean;
 	dryRun?: boolean;
 	projectDir?: string;
 	/**
@@ -1221,7 +1226,7 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 
 	// 16. Run components from source \u2014 `dev` over `start` (D-38; this provider ignores `image`)
 	process.stdout.write(`  \u2193 Starting services...`);
-	const pm2 = new ProcessManager(projectDir);
+	const pm2 = new ProcessManager(projectDir, { noColor: opts.noColor });
 
 	for (const [name, component] of Object.entries(launch.components)) {
 		// Resolve the source-mode run command (D-38 precedence `dev` > `image` >

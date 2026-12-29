@@ -104,7 +104,7 @@ export function healthFailureMessage(stuck: ReadonlyArray<StuckComponent>): stri
 	return `component(s) did not become healthy: ${named}`;
 }
 
-// ANSI colors for log prefixing
+// ANSI colors for log prefixing. New colour output must go through `useColor`.
 const COLORS = [
 	"\x1b[36m", // cyan
 	"\x1b[33m", // yellow
@@ -114,6 +114,19 @@ const COLORS = [
 	"\x1b[31m", // red
 ];
 const RESET = "\x1b[0m";
+
+/**
+ * Whether output may carry ANSI colour. `isTTY` describes the stream the
+ * output goes to. Any set `NO_COLOR` turns colour off, an empty one included,
+ * which is the rule the `launchfile` CLI applies.
+ */
+export function useColor(opts: {
+	noColor: boolean;
+	env: Readonly<Record<string, string | undefined>>;
+	isTTY: boolean;
+}): boolean {
+	return !opts.noColor && opts.env.NO_COLOR === undefined && opts.isTTY;
+}
 
 /**
  * Signal a detached child's whole process group (negative pid). Falls back to
@@ -236,11 +249,20 @@ export class ProcessManager {
 	private readonly projectDir: string;
 	private healthTimeoutMs: number;
 	private exitWatchMs: number;
+	private readonly color: boolean;
 
-	constructor(projectDir: string, opts: { healthTimeoutMs?: number; exitWatchMs?: number } = {}) {
+	constructor(
+		projectDir: string,
+		opts: { healthTimeoutMs?: number; exitWatchMs?: number; noColor?: boolean } = {},
+	) {
 		this.projectDir = projectDir;
 		this.healthTimeoutMs = opts.healthTimeoutMs ?? HEALTH_TIMEOUT_MS;
 		this.exitWatchMs = opts.exitWatchMs ?? EXIT_WATCH_MS;
+		this.color = useColor({
+			noColor: opts.noColor ?? false,
+			env: process.env,
+			isTTY: process.stdout.isTTY === true,
+		});
 	}
 
 	register(
@@ -459,7 +481,8 @@ export class ProcessManager {
 		const colorIdx = [...this.processes.keys()].indexOf(name) % COLORS.length;
 		const color = COLORS[colorIdx]!;
 		const maxNameLen = Math.max(...[...this.processes.keys()].map((n) => n.length));
-		const paddedName = name.padEnd(maxNameLen);
+		const label = `[${name.padEnd(maxNameLen)}]`;
+		const prefix = this.color ? `${color}${label}${RESET}` : label;
 
 		// The child writes its stdout and stderr straight to its log file. A pipe
 		// held by this process would die with it, and a component left running
@@ -467,7 +490,7 @@ export class ProcessManager {
 		// write. The console view is a tail of that file.
 		const logParts = [...LOG_DIR, `${name}.log`];
 		const tail = new LogTail(join(this.projectDir, ...logParts), (line) => {
-			process.stdout.write(`${color}[${paddedName}]${RESET} ${line}\n`);
+			process.stdout.write(`${prefix} ${line}\n`);
 		});
 
 		// The log holds the component's raw output, which can include a secret an
@@ -506,9 +529,7 @@ export class ProcessManager {
 				proc.exit = { code, signal };
 				proc.status = code === 0 ? "stopped" : "failed";
 				tail.stop();
-				console.log(
-					`${color}[${paddedName}]${RESET} Process exited (${describeExit(proc.exit)})`,
-				);
+				console.log(`${prefix} Process exited (${describeExit(proc.exit)})`);
 				exited.abort();
 			});
 		} finally {
