@@ -273,6 +273,7 @@ job.
 | `lintLaunch(launch, opts?)` | Run every structural/portability lint over a normalized launch → warning strings |
 | `lintDeprecations(launch)` | Report deprecated fields present in the file (P-14/D-42), each carrying migration guidance |
 | `lintDurations(launch)` | Check every duration-valued field against the ratified duration grammar (P-9) |
+| `lintUnknownEnvKeys(raw)` | Check the raw (pre-normalization) document for keys the schema doesn't recognize in object-form `env:` entries |
 | `lintUnknownStorageKeys(raw)` | Check the raw (pre-normalization) document for `storage:` keys the schema doesn't recognize |
 | `DURATION_PATTERN` | The duration grammar regex every duration field is checked against (P-9) |
 | `isValidDuration(value)` | True when `value` matches `DURATION_PATTERN` |

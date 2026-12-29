@@ -83,6 +83,7 @@ export {
 	type AppEndpointReference,
 	appEndpointReferences,
 	lintLaunch,
+	lintUnknownEnvKeys,
 	lintUnknownStorageKeys,
 } from "./lint.js";
 export {

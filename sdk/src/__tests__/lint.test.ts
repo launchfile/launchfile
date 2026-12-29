@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cmdValidate } from "../commands.js";
-import { lintDeprecations, lintLaunch, lintUnknownStorageKeys } from "../lint.js";
+import { lintDeprecations, lintLaunch, lintUnknownEnvKeys, lintUnknownStorageKeys } from "../lint.js";
 import { parseLaunchYaml, readLaunch } from "../reader.js";
 
 describe("lintLaunch — conflicting same-name resources (Q1)", () => {
@@ -1036,6 +1036,66 @@ components:
 		expect(lintUnknownStorageKeys(null)).toEqual([]);
 		expect(lintUnknownStorageKeys("just a string")).toEqual([]);
 		expect(lintUnknownStorageKeys(parseLaunchYaml("name: acme\nstorage: not-a-map\n"))).toEqual([]);
+	});
+});
+
+describe("lintUnknownEnvKeys — unrecognized keys in env entries (#438)", () => {
+	it("names the variable, the misspelled key, and the known set", () => {
+		const raw = parseLaunchYaml(`
+name: acme
+image: app:1
+env:
+  API_KEY:
+    required: true
+    exmaple: sk-123
+`);
+		expect(lintUnknownEnvKeys(raw)).toEqual([
+			'env "API_KEY": unrecognized keys "exmaple" ' +
+				"(known: default, description, label, required, generator, sensitive, example) — " +
+				"unknown keys are ignored and will not affect deployment",
+		]);
+	});
+
+	it("covers per-component env and a plausible key the format does not have", () => {
+		const raw = parseLaunchYaml(`
+name: acme
+components:
+  api:
+    image: api:1
+    env:
+      DATABASE_URL:
+        from: postgres.url
+      LOG_LEVEL: info
+`);
+		const warnings = lintUnknownEnvKeys(raw);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('env "api.DATABASE_URL": unrecognized keys "from"');
+	});
+
+	it("stays silent for scalar entries and entries that only use recognized keys", () => {
+		const raw = parseLaunchYaml(`
+name: acme
+image: app:1
+env:
+  PORT: 8080
+  DEBUG: false
+  API_KEY:
+    description: Key for the upstream API
+    label: API key
+    required: true
+    sensitive: true
+    example: sk-123
+  SESSION_KEY:
+    generator: secret
+  LOG_LEVEL:
+    default: info
+`);
+		expect(lintUnknownEnvKeys(raw)).toEqual([]);
+	});
+
+	it("tolerates non-object documents and malformed env shapes", () => {
+		expect(lintUnknownEnvKeys(null)).toEqual([]);
+		expect(lintUnknownEnvKeys(parseLaunchYaml("name: acme\nenv: not-a-map\n"))).toEqual([]);
 	});
 });
 
