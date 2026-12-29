@@ -36,5 +36,6 @@ env:
     description: "SMTP password"
   EMAIL_SMTP_ENABLE_STARTTLS:
     default: "true"
-health: /api/health
+health:
+  command: "./fider ping"
 restart: always

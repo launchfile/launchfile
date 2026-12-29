@@ -1,28 +1,30 @@
 category: Feedback
-tagline: "Open-source community feedback platform"
+tagline: Open-source community feedback platform
 homepage: https://fider.io
 test_env:
-  EMAIL_NOREPLY: "noreply@fider.test"
-  EMAIL_SMTP_HOST: "smtp.fider.test"
+  EMAIL_NOREPLY: noreply@fider.test
+  EMAIL_SMTP_HOST: smtp.fider.test
 test_results:
-  last_tested: 2026-10-03
-  pull_time_seconds: 1
-  startup_time_seconds: 106
-  total_download_mb: 298
-  health_check_passed: false
-  notes: "Containers running but health check timed out"
+  last_tested: 2026-12-29
+  pull_time_seconds: 2
+  startup_time_seconds: 12
+  total_download_mb: 302
+  health_check_passed: true
+  notes: ""
 known_issues:
-  - "Health check fails (harness run 2026-10-03, postgres:16-alpine). Cause not yet established.
-    The 2026-04-06 and 2026-10-03 runs both logged: column 'created_at' of relation 'logs' does not exist.
-    That is not a permanent schema mismatch: upstream migration
-    201809262108_rename_datetime_fields.sql renames logs.created_on to created_at.
-    All three required vars tracked in #231 are set (BASE_URL from its Launchfile default, the two EMAIL vars from test_env)."
+  - >-
+    An HTTP path health check cannot pass on this image. It has no curl and no wget, and /api/health answers 404
+    (the server's own endpoint is /_health). The Launchfile runs the image's own check, ./fider ping. Observed
+    2026-12-29 on linux/arm64 with getfider/fider:stable at
+    sha256:ee9b58dadd1194db6a6289b1fa622e8effcb55a0f000e50239c2406b48c0f0fa and postgres:16-alpine. The error
+    "column 'created_at' of relation 'logs' does not exist", seen in the 2026-04-06 and 2026-10-03 runs, did not
+    appear in this run.
 images:
   - name: getfider/fider:stable
-    size_mb: 189
+    size_mb: 191
     platform:
       - linux/arm64
   - name: postgres:16-alpine
-    size_mb: 109
+    size_mb: 111
     platform:
       - linux/arm64
