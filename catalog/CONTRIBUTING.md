@@ -140,6 +140,7 @@ The `Catalog` job runs `catalog/test`'s `validate-catalog` script over every
 | `image:` pins by `@sha256` digest — rejected           | **error** | Every catalog Launchfile          |
 | `:latest` with no trailing `#` rationale comment       | warning   | Launchfiles your PR adds or edits |
 | `image:` disagrees with a tag `metadata.yaml` measured | warning   | Launchfiles your PR adds or edits |
+| Unknown top-level key in `metadata.yaml`               | warning   | Entries your PR adds or edits     |
 
 The warnings are scoped to what you touch because the grandfather clause above is
 real: the entries already on `:latest` are not a backlog this job reopens on every

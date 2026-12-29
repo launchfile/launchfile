@@ -11,6 +11,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { parse } from "yaml";
+import { lintUnknownMetadataKeys } from "./lint-metadata.ts";
 
 const catalogRoot = resolve(dirname(import.meta.dir), "..");
 const testDir = resolve(catalogRoot, "test");
@@ -29,6 +30,9 @@ if (apps.length === 0) {
         const meta = parse(readFileSync(metaPath, "utf-8"));
         if (meta?.test_results?.health_check_passed) {
           apps.push(entry.replace("/metadata.yaml", ""));
+        }
+        for (const warning of lintUnknownMetadataKeys(meta, metaPath)) {
+          console.warn(`Warning: ${warning}`);
         }
       } catch {
         // skip
