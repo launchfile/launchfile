@@ -186,7 +186,8 @@ function denormalizeEnv(
 			if (val.label) obj.label = val.label;
 			if (val.required) obj.required = val.required;
 			if (val.generator) obj.generator = val.generator;
-			if (val.sensitive) obj.sensitive = val.sensitive;
+			// `generator: secret` implies `sensitive: true` (D-18), so writing both is redundant.
+			if (val.sensitive && val.generator !== "secret") obj.sensitive = val.sensitive;
 			if (val.example) obj.example = val.example;
 			result[key] = obj;
 		}

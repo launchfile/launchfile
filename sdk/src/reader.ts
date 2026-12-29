@@ -213,7 +213,8 @@ function normalizeEnv(
 				label: val.label,
 				required: val.required,
 				generator: val.generator,
-				sensitive: val.sensitive,
+				// D-18: `generator: secret` implies `sensitive: true`.
+				sensitive: val.generator === "secret" ? true : val.sensitive,
 				example: val.example,
 			};
 		}

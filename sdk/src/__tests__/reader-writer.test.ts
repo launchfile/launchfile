@@ -1156,3 +1156,51 @@ host:
 		expect(out).not.toMatch(/^host:/m);
 	});
 });
+
+describe("generator: secret implies sensitive: true (D-18, #457)", () => {
+	const envOf = (yaml: string) => readLaunch(yaml).components.default?.env;
+
+	it("marks a generator-only secret as sensitive", () => {
+		const env = envOf(`
+name: my-app
+env:
+  SESSION_KEY:
+    generator: secret
+  CONTRADICTED:
+    generator: secret
+    sensitive: false
+`);
+		expect(env?.SESSION_KEY?.sensitive).toBe(true);
+		expect(env?.CONTRADICTED?.sensitive).toBe(true);
+	});
+
+	it("leaves the other generators and plain values unmarked", () => {
+		const env = envOf(`
+name: my-app
+env:
+  PORT:
+    generator: port
+  INSTANCE_ID:
+    generator: uuid
+  LOG_LEVEL:
+    default: info
+`);
+		expect(env?.PORT?.sensitive).toBeUndefined();
+		expect(env?.INSTANCE_ID?.sensitive).toBeUndefined();
+		expect(env?.LOG_LEVEL?.sensitive).toBeUndefined();
+	});
+
+	it("does not write the implied flag back", () => {
+		const yaml = writeLaunch(
+			readLaunch(`
+name: my-app
+env:
+  SESSION_KEY:
+    generator: secret
+`),
+		);
+		expect(yaml).toContain("generator: secret");
+		expect(yaml).not.toContain("sensitive");
+		expect(envOf(yaml)?.SESSION_KEY?.sensitive).toBe(true);
+	});
+});
