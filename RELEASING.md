@@ -125,6 +125,15 @@ This monorepo uses Bun workspaces (defined in root `package.json`). Internal dep
 - **Minor (0.1.x → 0.2.0):** New features, non-breaking API additions.
 - **Major / breaking:** Call out even pre-1.0. Explain migration in changeset summary.
 
+These cases come up often enough to have a fixed level:
+
+| Change | Changeset |
+|--------|-----------|
+| New advisory lint warning | `minor` |
+| Rewording an existing warning, with the same meaning | `patch` |
+| Change to the result or exit code of `validate` | Needs its own proposal first. The proposal settles the level |
+| Comment, doc or test-only change, with no change to output or exported API | None |
+
 ## One-Time Setup
 
 ### 1. GitHub Environment
