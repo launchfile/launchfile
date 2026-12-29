@@ -10,14 +10,17 @@ provides:
   - protocol: http
     port: 80
     exposed: true
+secrets:
+  admin-password:
+    generator: secret
+    description: "Password for the FreshRSS admin user seeded at first run"
 supports:
-  # FreshRSS splits the host value into host and port (lib/Minz/ModelPdo.php:41, :83-84).
+  # FreshRSS reads database settings only through FRESHRSS_INSTALL (cli/do-install.php, first start).
+  # It splits the host value into host and port (lib/Minz/ModelPdo.php:41, :83-84).
   - type: postgres
     set_env:
-      DB_HOST: "${host}:${port}"
-      DB_BASE: $name
-      DB_USER: $user
-      DB_PASSWORD: $password
+      FRESHRSS_INSTALL: "--db-type pgsql --db-host ${host}:${port} --db-base ${name} --db-user ${user} --db-password ${password} --default-user admin --language en"
+      FRESHRSS_USER: "--user admin --password ${secrets.admin-password} --language en"
 env:
   CRON_MIN:
     default: "1,31"

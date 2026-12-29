@@ -13,7 +13,7 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 ## Summary
 
 - **85** Launchfile(s) translated
-- **165** field mappings
+- **166** field mappings
 - **402** gaps logged (never silently dropped)
 - **8** specializations safely ignored
 
@@ -368,10 +368,11 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### freshrss
 
-> Source: `catalog/apps/freshrss/Launchfile` — 1 mapped, 6 gap(s), 0 ignored
+> Source: `catalog/apps/freshrss/Launchfile` — 2 mapped, 6 gap(s), 0 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
+| `secrets.admin-password` | `random_bytes` | — |
 | `provides.exposed` | `aws_lb (ALB)` | — |
 
 **Gaps**

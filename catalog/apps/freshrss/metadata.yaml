@@ -1,26 +1,26 @@
 category: RSS
-tagline: "Self-hosted RSS feed aggregator"
+tagline: Self-hosted RSS feed aggregator
 homepage: https://freshrss.org
 test_results:
-  last_tested: 2026-10-03
-  pull_time_seconds: 1
-  startup_time_seconds: 6
-  total_download_mb: 196
+  last_tested: 2026-12-29
+  pull_time_seconds: 27
+  startup_time_seconds: 9
+  total_download_mb: 195
   health_check_passed: true
   notes: >-
-    2026-10-03: launched with postgres:16-alpine on the default port 5432 (harness run with the optional
-    postgres activated). DB_HOST=freshrss-postgres:5432 in the container. FreshRSS reads DB_HOST only through
-    the FRESHRSS_INSTALL template (--db-host $DB_HOST), which the Launchfile does not set, so the harness run
-    alone never connects. Re-run with FRESHRSS_INSTALL and FRESHRSS_USER per FreshRSS Docker/README.md:
-    do-install wrote host 'freshrss-postgres:5432' into data/config.php, create-user created 6 freshrss_admin_*
-    tables in Postgres, and Postgres showed a session from the freshrss container.
-    Non-default port not tested (needs #568).
+    2026-12-29: launched with postgres:16-alpine activated (a local copy with the postgres entry moved from
+    supports to requires; the stock harness does not provision supports entries, so it tests only the SQLite
+    path). FRESHRSS_INSTALL and FRESHRSS_USER ran on first start and both succeeded. The six freshrss_admin_*
+    tables exist in Postgres, data/config.php has host 'freshrss-postgres:5432', and / serves the login page,
+    not the installer. A second start on the same data volume succeeds: both commands exit 3 (already
+    installed) and the image tolerates that. The settings apply on the first start only. To bind another
+    database, delete the data volume. Only the default port 5432 was tested.
 images:
   - name: freshrss/freshrss:latest
-    size_mb: 87
+    size_mb: 84
     platform:
       - linux/arm64
   - name: postgres:16-alpine
-    size_mb: 109
+    size_mb: 111
     platform:
       - linux/arm64
