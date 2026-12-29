@@ -202,6 +202,26 @@
           ]
         }
       },
+      "allOf": [
+        {
+          "$comment": "D-61 rule 1: a certificate binds an HTTP-family listener. That the named certificate exists is a check across entries, which the SDK makes.",
+          "if": { "properties": { "tls": true }, "required": ["tls"] },
+          "then": {
+            "properties": { "protocol": { "enum": ["http", "https", "ws", "grpc"] } }
+          }
+        },
+        {
+          "$comment": "D-68: only a published HTTP-family listener answers at a name.",
+          "if": { "properties": { "at": true }, "required": ["at"] },
+          "then": {
+            "required": ["exposed"],
+            "properties": {
+              "protocol": { "enum": ["http", "https", "ws", "grpc"] },
+              "exposed": { "const": true }
+            }
+          }
+        }
+      ],
       "additionalProperties": false
     },
     "atValue": {
@@ -226,7 +246,8 @@
         "endpoint": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "The `provides` entry this resource fronts, by its `name` (D-6). Required on a `type: https-origin` entry, meaningless on any other type."
+          "description": "The `provides` entry this resource fronts, by its `name` (D-6). Required on a `type: https-origin` entry, meaningless on any other type.",
+          "$comment": "The entry it names must be exposed and speak http, https, ws or grpc (D-60 rule 2). JSON Schema cannot follow a name to a sibling entry, so the SDK makes that check by design."
         },
         "version": {
           "type": "string",
