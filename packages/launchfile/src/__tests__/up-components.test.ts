@@ -12,7 +12,7 @@
  * ~/.launchfile and nothing talks to docker.
  */
 
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DockerUpOpts, DockerUpResult } from "@launchfile/docker";
@@ -28,9 +28,11 @@ let output: string[];
 let restore: (() => void) | null = null;
 
 beforeEach(async () => {
-	indexDir = await mkdtemp(join(tmpdir(), "lf-components-index-"));
-	recordDir = await mkdtemp(join(tmpdir(), "lf-components-records-"));
-	projectDir = await mkdtemp(join(tmpdir(), "lf-components-project-"));
+	const root = await mkdtemp(join(tmpdir(), "lf-components-"));
+	indexDir = join(root, "index");
+	recordDir = join(root, "records");
+	projectDir = join(root, "project");
+	await Promise.all([mkdir(indexDir), mkdir(recordDir), mkdir(projectDir)]);
 	await writeFile(join(projectDir, "Launchfile"), "name: sel\n");
 
 	output = [];
