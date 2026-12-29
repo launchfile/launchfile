@@ -22,6 +22,7 @@ import {
 	parseDurationMs,
 	resolveExpression,
 	sensitiveCaptureValues,
+	stripControlInline,
 	type CaptureEntry,
 	type NormalizedLaunch,
 	type ResolverContext,
@@ -452,7 +453,7 @@ export async function dockerBootstrap(opts: {
 }): Promise<BootstrapResult[]> {
 	const state = await loadState(opts.slug);
 	if (!state) {
-		throw new Error(`No docker state found for "${opts.slug}". Run \`launchfile up\` first.`);
+		throw new Error(`No docker state found for "${stripControlInline(opts.slug)}". Run \`launchfile up\` first.`);
 	}
 
 	const plan = planBootstraps(opts.launch, {

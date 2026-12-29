@@ -12,6 +12,7 @@ import {
 	MissingOperatorStoragePathError,
 	readLaunch,
 	selectionClosure,
+	stripControlInline,
 	UnboundOperatorStorageError,
 } from "@launchfile/sdk";
 import {
@@ -308,8 +309,8 @@ export function foreignSourceMessage(details: ForeignSourceDetails): string {
 	];
 	return (
 		`"${details.slug}" (compose project ${details.project}) is already deployed from a different source.\n` +
-		`  Existing source: ${redactSecrets(details.existingSource)}\n` +
-		`  This source:     ${redactSecrets(details.currentSource)}\n` +
+		`  Existing source: ${stripControlInline(redactSecrets(details.existingSource))}\n` +
+		`  This source:     ${stripControlInline(redactSecrets(details.currentSource))}\n` +
 		`Refusing to adopt that deployment's containers, volumes, and secrets. Either:\n` +
 		remedies.join("\n")
 	);
@@ -431,12 +432,12 @@ export async function dockerUp(source: string, opts: DockerUpOpts = {}): Promise
 		// components + their transitive downward `depends_on` closure. Empty = all.
 		const selection = selectionClosure(launch, opts.components ?? []);
 		if (selection.unknown.length > 0 || selection.resources.length > 0) {
-			console.error(`\nCannot select: ${[...selection.unknown, ...selection.resources].join(", ")}`);
+			console.error(`\nCannot select: ${[...selection.unknown, ...selection.resources].map(stripControlInline).join(", ")}`);
 			for (const r of selection.resources) {
-				console.error(`  - "${r}" is a backing resource, not a component; select the component that requires it.`);
+				console.error(`  - "${stripControlInline(r)}" is a backing resource, not a component; select the component that requires it.`);
 			}
 			for (const u of selection.unknown) {
-				console.error(`  - "${u}" matches no component. Available: ${componentNames.join(", ")}`);
+				console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${componentNames.join(", ")}`);
 			}
 			process.exit(1);
 		}
@@ -921,7 +922,7 @@ export async function dockerDown(opts: { destroy?: boolean; slug?: string } = {}
 	return withSpan("down", { slug, destroy: opts.destroy ?? false }, async () => {
 		const state = await loadState(slug);
 		if (!state) {
-			console.error(`No state found for "${slug}".`);
+			console.error(`No state found for "${stripControlInline(slug)}".`);
 			process.exit(1);
 		}
 
@@ -988,7 +989,7 @@ export async function dockerLogs(opts: { follow?: boolean; slug?: string } = {})
 
 	const state = await loadState(slug);
 	if (!state) {
-		console.error(`No state found for "${slug}".`);
+		console.error(`No state found for "${stripControlInline(slug)}".`);
 		process.exit(1);
 	}
 

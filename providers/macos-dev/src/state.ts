@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { stripControlInline } from "@launchfile/sdk";
 import { registerSecrets } from "./redact.js";
 import {
 	assertSafeIdentifier,
@@ -237,7 +238,7 @@ function passes(assert: () => void): boolean {
  * including the ones whose stdout is the answer (`status`, `env`).
  */
 function warnDropped(file: string, field: string, reason: string): void {
-	console.warn(`  Warning: ${file}: ignoring ${field} (${reason})`);
+	console.warn(`  Warning: ${stripControlInline(file)}: ignoring ${stripControlInline(field)} (${reason})`);
 }
 
 /**

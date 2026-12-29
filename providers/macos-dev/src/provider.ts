@@ -20,6 +20,7 @@ import {
 	resolveSourcePrepareCommand,
 	resolveSourceRunCommand,
 	selectionClosure,
+	stripControlInline,
 	type StorageBind,
 	UnboundOperatorStorageError,
 	type UnboundOperatorVolume,
@@ -528,11 +529,12 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	try {
 		launchfileContent = await readFile(launchfilePath, "utf8");
 	} catch {
-		console.error(`No Launchfile found at ${launchfilePath}`);
+		const message = `No Launchfile found at ${stripControlInline(launchfilePath)}`;
+		console.error(message);
 		throw macosLaunchError({
 			phase: "resolve",
 			key,
-			message: `No Launchfile found at ${launchfilePath}`,
+			message,
 		});
 	}
 
@@ -560,12 +562,12 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	// down/status/env re-read the file, so they are unaffected.
 	const selection = selectionClosure(launch, opts.components ?? []);
 	if (selection.unknown.length > 0 || selection.resources.length > 0) {
-		console.error(`\nCannot select: ${[...selection.unknown, ...selection.resources].join(", ")}`);
+		console.error(`\nCannot select: ${[...selection.unknown, ...selection.resources].map(stripControlInline).join(", ")}`);
 		for (const r of selection.resources) {
-			console.error(`  - "${r}" is a backing resource, not a component; select the component that requires it.`);
+			console.error(`  - "${stripControlInline(r)}" is a backing resource, not a component; select the component that requires it.`);
 		}
 		for (const u of selection.unknown) {
-			console.error(`  - "${u}" matches no component. Available: ${allComponentNames.join(", ")}`);
+			console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${allComponentNames.join(", ")}`);
 		}
 		process.exit(1);
 	}
@@ -869,7 +871,7 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	// so a typo'd name surfaces here. Row 4 keeps unmarked volumes untouched, so
 	// a key naming one is unused too.
 	for (const key of storageIndex.unusedKeys(usedStorageKeys)) {
-		console.warn(`  Warning: --storage ${key} matches no \`content: operator\` volume — ignored`);
+		console.warn(`  Warning: --storage ${stripControlInline(key)} matches no \`content: operator\` volume — ignored`);
 	}
 
 	// 3. State: loaded ahead of step 2a, where the refusals read it.

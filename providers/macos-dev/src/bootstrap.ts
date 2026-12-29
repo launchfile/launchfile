@@ -23,6 +23,7 @@ import {
 	readLaunch,
 	resolveExpression,
 	sensitiveCaptureValues,
+	stripControlInline,
 	type CaptureEntry,
 	type NormalizedLaunch,
 	type ResolverContext,
@@ -323,7 +324,13 @@ async function runBootstrap(
 	const projectDir = opts.projectDir ?? process.cwd();
 	const reveal = opts.reveal === true;
 
-	const launchfileContent = await readFile(join(projectDir, "Launchfile"), "utf8");
+	// Node's one-line fs message repeats the path, which the CLI reads from its
+	// saved deployment index.
+	const launchfileContent = await readFile(join(projectDir, "Launchfile"), "utf8").catch(
+		(err: Error) => {
+			throw new Error(stripControlInline(err.message), { cause: err });
+		},
+	);
 	const launch = readLaunch(launchfileContent);
 	const state = await loadState(projectDir);
 

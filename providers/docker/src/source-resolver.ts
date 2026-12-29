@@ -11,6 +11,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { stripControlInline } from "@launchfile/sdk";
 import { redactSecrets } from "./redact.js";
 
 export interface ResolvedSource {
@@ -53,7 +54,7 @@ export async function resolveSource(input: string): Promise<ResolvedSource> {
 	}
 
 	throw new Error(
-		`Cannot resolve "${input}". Expected a catalog slug (e.g., "ghost"), a file path, or a URL.`,
+		`Cannot resolve "${stripControlInline(input)}". Expected a catalog slug (e.g., "ghost"), a file path, or a URL.`,
 	);
 }
 
@@ -64,12 +65,15 @@ async function readLocal(path: string): Promise<ResolvedSource> {
 		const inDir = join(resolved, "Launchfile");
 		if (!existsSync(inDir)) {
 			throw new Error(
-				`No Launchfile found in ${resolved}. Create a file named "Launchfile" (no extension) or pass its path directly.`,
+				`No Launchfile found in ${stripControlInline(resolved)}. Create a file named "Launchfile" (no extension) or pass its path directly.`,
 			);
 		}
 		resolved = inDir;
 	}
-	const yaml = await readFile(resolved, "utf8");
+	// Node's one-line fs message repeats the path the operator typed.
+	const yaml = await readFile(resolved, "utf8").catch((err: Error) => {
+		throw new Error(stripControlInline(err.message), { cause: err });
+	});
 	const slug = inferSlug(resolved, yaml);
 	return { yaml, slug, source: "local", dir: dirname(resolved), path: resolved };
 }
@@ -120,7 +124,9 @@ async function fetchFromUrl(url: string): Promise<ResolvedSource> {
 	// userinfo credentials, and D-18 masks sensitive values wherever they are
 	// shown. The returned `url` stays raw; the provider records and compares
 	// only its canonical form (`canonicalSourceUrl`, D-55).
-	const shown = redactSecrets(url);
+	// `shown` is also escaped, so a newline or terminal escape in the URL cannot
+	// forge a line of output.
+	const shown = stripControlInline(redactSecrets(url));
 	let response: Response;
 	try {
 		response = await fetch(url);
@@ -129,7 +135,7 @@ async function fetchFromUrl(url: string): Promise<ResolvedSource> {
 		// its message, so the cause is re-worded rather than attached.
 		const reason = err instanceof Error ? err.message : String(err);
 		throw new Error(
-			`Failed to fetch Launchfile from ${shown}: ${redactSecrets(reason)}`,
+			`Failed to fetch Launchfile from ${shown}: ${stripControlInline(redactSecrets(reason))}`,
 		);
 	}
 	if (!response.ok) {

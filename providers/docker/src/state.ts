@@ -9,7 +9,7 @@ import { readFile, mkdir, chmod, open } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { canonicalSourceUrl } from "@launchfile/sdk";
+import { canonicalSourceUrl, stripControlInline } from "@launchfile/sdk";
 import { registerSecrets } from "./redact.js";
 import { getLogger } from "./logger.js";
 
@@ -149,7 +149,7 @@ function normalizeSlugForProject(slug: string): string {
 	const normalized = slug.trim().toLowerCase();
 	if (!normalized || normalized.length > MAX_SLUG_LENGTH || !SAFE_SLUG_PATTERN.test(normalized)) {
 		throw new Error(
-			`Invalid slug "${slug}". Expected lowercase letters/digits/hyphens, max ${MAX_SLUG_LENGTH} chars.`,
+			`Invalid slug "${stripControlInline(slug)}". Expected lowercase letters/digits/hyphens, max ${MAX_SLUG_LENGTH} chars.`,
 		);
 	}
 	return normalized;
@@ -190,13 +190,13 @@ export function instanceSlug(baseSlug: string, label?: string): string {
 	if (!label) return baseSlug;
 	if (!SAFE_SLUG_PATTERN.test(label)) {
 		throw new InvalidInstanceLabelError(
-			`Invalid instance name "${label}". Use lowercase letters, digits, and hyphens, starting with a letter or digit.`,
+			`Invalid instance name "${stripControlInline(label)}". Use lowercase letters, digits, and hyphens, starting with a letter or digit.`,
 		);
 	}
 	const slug = `${baseSlug}-${label}`;
 	if (slug.length > MAX_SLUG_LENGTH) {
 		throw new InvalidInstanceLabelError(
-			`Instance name "${label}" makes the combined slug "${slug}" longer than ${MAX_SLUG_LENGTH} characters. Use a shorter name.`,
+			`Instance name "${stripControlInline(label)}" makes the combined slug "${stripControlInline(slug)}" longer than ${MAX_SLUG_LENGTH} characters. Use a shorter name.`,
 		);
 	}
 	return slug;

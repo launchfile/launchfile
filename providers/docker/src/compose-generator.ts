@@ -29,6 +29,7 @@ import {
 	type ResolverContext,
 	resolveExpression,
 	type StorageBind,
+	stripControlInline,
 	suppliedAppAddress,
 	type UnboundOperatorVolume,
 	unsuppliedRequiredEnv,
@@ -1987,7 +1988,7 @@ export function launchToCompose(
 	// byte-identical, so a key naming one is unused too.
 	for (const key of storageIndex.unusedKeys(usedStorageKeys)) {
 		warnings.push(
-			`--storage ${key} matches no \`content: operator\` volume — ignored`,
+			`--storage ${stripControlInline(key)} matches no \`content: operator\` volume — ignored`,
 		);
 	}
 
