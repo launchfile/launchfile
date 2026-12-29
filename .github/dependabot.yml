@@ -46,6 +46,13 @@ updates:
       # unaffected because it runs `tsc` directly. Drop this once that lands.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # @astrojs/cloudflare 15 stops reading wrangler.toml: a build that finds one
+      # without a cloudflare.config.ts fails. It also writes to
+      # .cloudflare/output/v1/, and the deploy workflow publishes dist/client.
+      # Moving to 15 needs the site config and the deploy workflow changed
+      # together. Drop this with that change.
+      - dependency-name: "@astrojs/cloudflare"
+        update-types: ["version-update:semver-major"]
     groups:
       astro-ecosystem:
         patterns: ["astro", "@astrojs/*"]
@@ -72,6 +79,13 @@ updates:
       # language-server release supports the 7.x API; the workspace root is
       # unaffected because it runs `tsc` directly. Drop this once that lands.
       - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # @astrojs/cloudflare 15 stops reading wrangler.toml: a build that finds one
+      # without a cloudflare.config.ts fails. It also writes to
+      # .cloudflare/output/v1/, and the deploy workflow publishes dist/client.
+      # Moving to 15 needs the site config and the deploy workflow changed
+      # together. Drop this with that change.
+      - dependency-name: "@astrojs/cloudflare"
         update-types: ["version-update:semver-major"]
     groups:
       astro-ecosystem:
