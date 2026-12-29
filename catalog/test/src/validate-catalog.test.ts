@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stringify } from "yaml";
+import { readLaunch } from "../../../sdk/src/reader.ts";
 import {
 	PUBLISHED_SCHEMA_PATH,
 	collectExtensionKeywords,
@@ -164,6 +166,69 @@ describe("compilePublishedSchema", () => {
 		if (result.valid) return;
 		expect(result.errors.join(" ")).toContain("/storage/data");
 		expect(result.errors.join(" ")).toContain("#/$defs/storageVolume/additionalProperties");
+	});
+});
+
+describe("compilePublishedSchema — `tls:` and `at:` on a `provides` entry", () => {
+	const check = compilePublishedSchema(publishedSchema());
+	const HTTP_FAMILY = ["http", "https", "ws", "grpc"];
+	const PROTOCOLS = [...HTTP_FAMILY, "tcp", "udp"];
+
+	function app(entry: Record<string, unknown>): Record<string, unknown> {
+		return {
+			name: "x",
+			image: "x:1",
+			commands: { start: "x" },
+			provides: [{ port: 8443, ...entry }],
+			supports: [{ type: "certificate", name: "web-cert" }],
+		};
+	}
+
+	function sdkAccepts(launchfile: Record<string, unknown>): boolean {
+		try {
+			readLaunch(stringify(launchfile));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	it.each(PROTOCOLS)("decides `tls:` on %s as the SDK does", (protocol) => {
+		for (const tls of ["web-cert", { certificate: "web-cert" }]) {
+			const launchfile = app({ protocol, tls });
+			expect(check(launchfile).valid).toBe(HTTP_FAMILY.includes(protocol));
+			expect(sdkAccepts(launchfile)).toBe(HTTP_FAMILY.includes(protocol));
+		}
+	});
+
+	it.each(PROTOCOLS)("decides `at:` on an exposed %s entry as the SDK does", (protocol) => {
+		for (const at of ["dash", ["@", "dash"]]) {
+			const launchfile = app({ protocol, exposed: true, at });
+			expect(check(launchfile).valid).toBe(HTTP_FAMILY.includes(protocol));
+			expect(sdkAccepts(launchfile)).toBe(HTTP_FAMILY.includes(protocol));
+		}
+	});
+
+	it.each([{}, { exposed: false }])("rejects `at:` on an unpublished entry %j", (exposed) => {
+		const launchfile = app({ protocol: "http", at: "dash", ...exposed });
+		expect(check(launchfile).valid).toBe(false);
+		expect(sdkAccepts(launchfile)).toBe(false);
+	});
+
+	it.each(PROTOCOLS)("accepts a %s entry that declares neither", (protocol) => {
+		const launchfile = app({ protocol });
+		expect(check(launchfile)).toEqual({ valid: true });
+		expect(sdkAccepts(launchfile)).toBe(true);
+	});
+
+	it("applies to a component's `provides` too", () => {
+		const result = check({
+			name: "x",
+			components: { db: { image: "x:1", provides: [{ protocol: "tcp", port: 1, tls: "c" }] } },
+		});
+		expect(result.valid).toBe(false);
+		if (result.valid) return;
+		expect(result.errors.join(" ")).toContain("/components/db/provides/0/protocol");
 	});
 });
 
