@@ -661,20 +661,25 @@ export async function dockerUp(source: string, opts: DockerUpOpts = {}): Promise
 		// existence is the trigger, not the database's contents: this provider
 		// runs no SQL of its own here, so a volume that exists but never
 		// initialized costs one advisory line rather than a query. Scoped to
-		// the components actually starting, like the storage checks above.
+		// the backing services actually starting.
 		// Skipped on a dry run — that path runs no docker command at all, and
 		// does not even check that docker is installed.
 		if (!opts.dryRun) {
 			const composeProjectName = composeProject(slug);
+			// A backing service is recorded against the component that created
+			// it, but starts with any component that depends on it.
+			const startingServices = new Set(
+				[...launching].flatMap((name) => result.serviceDependencies[name] ?? []),
+			);
 			for (const entry of result.initOnlyExtensions) {
-				if (!launching.has(entry.component)) continue;
+				if (!startingServices.has(entry.service)) continue;
 				const volumeName = await composeVolumeName(composeProjectName, entry.volume);
 				if (volumeName !== null) {
 					result.warnings.push(initOnlyExtensionsWarning(entry, volumeName));
 				}
 			}
 			for (const entry of result.initOnlyDatabases) {
-				if (!launching.has(entry.component)) continue;
+				if (!startingServices.has(entry.service)) continue;
 				const volumeName = await composeVolumeName(composeProjectName, entry.volume);
 				if (volumeName !== null) {
 					result.warnings.push(initOnlyDatabasesWarning(entry, volumeName));

@@ -1064,6 +1064,12 @@ export interface ComposeResult {
 	/** Map of component name → generated compose service name (skipped components absent) */
 	services: Record<string, string>;
 	/**
+	 * Component name → the compose services in its `depends_on`: backing
+	 * services it shares or owns, and sibling components. Same keys as
+	 * `services`.
+	 */
+	serviceDependencies: Record<string, string[]>;
+	/**
 	 * Every compose service name the generator emitted, mapped to whether that
 	 * service carries a `healthcheck:` block. Backing services (`requires:`)
 	 * are in here alongside components — compose starts them too, so the gate
@@ -1153,6 +1159,7 @@ export function launchToCompose(
 	const generatedEnv = opts.generatedEnv ?? {};
 	const ports: Record<string, number> = {};
 	const componentServices: Record<string, string> = {};
+	const serviceDependencies: Record<string, string[]> = {};
 	const mayExit: string[] = [];
 	const unsuppliedRequired: UnsuppliedRequiredVar[] = [];
 	const endpoints: Record<string, StateEndpoint> = {};
@@ -1968,6 +1975,7 @@ export function launchToCompose(
 
 		services[serviceName] = service;
 		componentServices[componentName] = serviceName;
+		serviceDependencies[componentName] = Object.keys(dependsOn);
 	}
 
 	// Nothing anywhere in the app reaches the host, so `launchfile up` would
@@ -2035,6 +2043,7 @@ export function launchToCompose(
 		endpoints,
 		primaryEndpoint,
 		services: componentServices,
+		serviceDependencies,
 		healthchecks: Object.fromEntries(
 			Object.entries(services).map(([name, service]) => [
 				name,
@@ -2230,7 +2239,7 @@ function addBackingService(
 			// The init script and the data directory share this volume, so the
 			// script runs only on the run that creates it. Reported for the
 			// caller to check; recorded against the component that created the
-			// service, so a shared service is scoped like `storageBinds` is.
+			// service. `serviceDependencies` names every component that shares it.
 			if (initExtensions && initExtensions.length > 0) {
 				initOnlyExtensions.push({
 					component: componentName,

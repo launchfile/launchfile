@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const composeFile = "/tmp/launchfile-init-only-wiring/docker-compose.yml";
 
 // `worker` owns the postgres service (the generator attributes a pooled
-// service to the first component that requires it); `web` needs no database.
+// service to the first component that requires it); `reader` shares it;
+// `web` needs no database.
 const yaml = `
 name: acme
 components:
@@ -31,6 +32,12 @@ components:
         config:
           extensions: [pgvector]
         uses: [{ database: reports }]
+  reader:
+    image: acme/reader:1
+    requires:
+      - type: postgres
+        config:
+          extensions: [pgvector]
 `;
 
 const calls: string[][] = [];
@@ -217,6 +224,16 @@ describe("dockerUp init-only warning wiring", () => {
 		expect(volumeLsCalls()).toEqual([]);
 		expect(extensionWarnings()).toEqual([]);
 		expect(databaseWarnings()).toEqual([]);
+	});
+
+	it("warns when only a component sharing the service is selected", async () => {
+		volumes.add(volumeKey);
+		await dockerUp("Launchfile", { components: ["reader"] });
+
+		expect(extensionWarnings()).toHaveLength(1);
+		expect(extensionWarnings()[0]).toContain("acme-postgres: config.extensions (vector)");
+		expect(databaseWarnings()).toHaveLength(1);
+		expect(databaseWarnings()[0]).toContain("acme_reports");
 	});
 
 	it("probes and warns once the owning component is selected", async () => {
