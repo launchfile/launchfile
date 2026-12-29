@@ -1,23 +1,34 @@
 /**
  * SPEC.md § health: when a block declares both `path` and `command`, `path`
- * takes precedence. Every macos-dev helper that picks a probe must agree.
+ * takes precedence, and an empty `path` reads as absent. Every macos-dev helper
+ * that picks a probe must agree.
  */
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { type NormalizedHealth, readLaunch } from "@launchfile/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeHealthCheck, healthCheckNeedsPort, waitForHealthy } from "../health.js";
 
 const BOTH = { path: "/healthz", command: "exit 1" };
-const EMPTY_PATH_AND_COMMAND = { path: "", command: "exit 1" };
+
+/** The check the providers receive for `path: ""` declared beside `command`. */
+function emptyPathBeside(command: string): NormalizedHealth {
+	const launch = readLaunch(
+		`name: app\nruntime: node\nhealth:\n  path: ""\n  command: "${command}"\n`,
+	);
+	const health = launch.components.default?.health;
+	if (!health) throw new Error("the fixture declares a health block");
+	return health;
+}
 
 describe("healthCheckNeedsPort", () => {
 	it("needs a port when path and command are both declared", () => {
 		expect(healthCheckNeedsPort(BOTH)).toBe(true);
 	});
 
-	it("needs a port when an empty path is declared beside a command", () => {
-		expect(healthCheckNeedsPort(EMPTY_PATH_AND_COMMAND)).toBe(true);
+	it("needs no port when an empty path is declared beside a command", () => {
+		expect(healthCheckNeedsPort(emptyPathBeside("true"))).toBe(false);
 	});
 
 	it("needs no port for a command-only check", () => {
@@ -39,8 +50,8 @@ describe("describeHealthCheck", () => {
 		expect(describeHealthCheck(BOTH, undefined)).toBe("GET http://localhost:<unallocated>/healthz");
 	});
 
-	it("describes the GET probe for an empty path beside a command", () => {
-		expect(describeHealthCheck(EMPTY_PATH_AND_COMMAND, 8080)).toBe("GET http://localhost:8080");
+	it("describes the command for an empty path beside a command", () => {
+		expect(describeHealthCheck(emptyPathBeside("true"), 8080)).toBe("command `true`");
 	});
 
 	it("describes the command for a command-only check", () => {
@@ -73,16 +84,13 @@ describe("waitForHealthy path precedence", () => {
 		expect(ok).toBe(true);
 	});
 
-	it("probes the root for an empty path beside a failing command", async () => {
+	it("runs the command, not a root probe, for an empty path beside it", async () => {
 		vi.spyOn(console, "log").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		const port = await serve(200);
-		const ok = await waitForHealthy(
-			"web",
-			{ ...EMPTY_PATH_AND_COMMAND, interval: "50ms", timeout: "1s" },
-			port,
-			1_000,
-		);
-		expect(ok).toBe(true);
+		const timing = { interval: "50ms", timeout: "1s" };
+		expect(await waitForHealthy("web", { ...emptyPathBeside("exit 1"), ...timing }, port, 400)).toBe(false);
+		expect(await waitForHealthy("web", { ...emptyPathBeside("true"), ...timing }, port, 1_000)).toBe(true);
 	});
 
 	it("fails when the path probe fails even though the command would pass", async () => {

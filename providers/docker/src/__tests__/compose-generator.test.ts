@@ -1630,4 +1630,8 @@ ${healthYaml}
 	it("uses the command when only command is declared", () => {
 		expect(healthTest("  command: pg_isready")).toBe("CMD-SHELL pg_isready");
 	});
+
+	it("uses the command when the path is empty", () => {
+		expect(healthTest('  path: ""\n  command: pg_isready')).toBe("CMD-SHELL pg_isready");
+	});
 });
