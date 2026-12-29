@@ -423,10 +423,12 @@ jobs:
   # @launchfile/macos-dev is probed through its source entry. The bare
   # specifier is still marked --external below: up.ts loads it with a
   # dynamic import() inside loadMacosProvider(), which runs only when the
-  # macOS provider is selected. The `launchfile` package's
-  # library entry (src/index.ts) is probed, but not the CLI binary: cli.ts
-  # reads ../package.json from disk at startup, so a compiled CLI cannot run
-  # `--version` yet. @launchfile/aws is private and not published.
+  # macOS provider is selected. The `launchfile` package's library entry
+  # (src/index.ts) goes through the scratch entry; its CLI entry (src/cli.ts)
+  # is compiled on its own and probed with `--version` only. Every other
+  # subcommand needs Docker, deployment state, or the macOS provider, and a
+  # probe cannot tell those intended exits from a real resolution failure.
+  # @launchfile/aws is private and not published.
   #
   # No `needs:` edge, for the reason recorded on aws-terraform-validate: this
   # job builds what it imports from source.
@@ -476,6 +478,20 @@ jobs:
           bun build --compile --external @launchfile/macos-dev "$scratch/probe.ts" --outfile "$scratch/probe" || fail build
           cp "$scratch/probe" "$run_dir/probe"
           (cd "$run_dir" && ./probe) || fail probe
+
+          bun build --compile --external @launchfile/macos-dev packages/launchfile/src/cli.ts --outfile "$scratch/launchfile" || fail "launchfile build"
+          cp "$scratch/launchfile" "$run_dir/launchfile"
+          expected="launchfile $(bun -p 'require("./packages/launchfile/package.json").version')"
+          if ! actual="$(cd "$run_dir" && ./launchfile --version 2>"$scratch/launchfile.stderr")"; then
+            cat "$scratch/launchfile.stderr"
+            fail "launchfile --version"
+          fi
+          if [ "$actual" != "$expected" ]; then
+            cat "$scratch/launchfile.stderr"
+            echo "::error::Compiled 'launchfile --version' printed '$actual' (expected '$expected')."
+            exit 1
+          fi
+          echo "$actual"
 
   # The single required status check on the `Protect main` ruleset. A ruleset
   # matches a required check by its rendered name, so requiring the jobs

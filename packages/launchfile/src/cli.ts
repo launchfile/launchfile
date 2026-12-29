@@ -14,9 +14,7 @@
  *   launchfile schema                  Dump JSON Schema
  */
 
-import { resolve, dirname, join } from "node:path";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { handleUp } from "./commands/up.js";
 import { handleDown } from "./commands/down.js";
 import { handleStatus } from "./commands/status.js";
@@ -39,11 +37,7 @@ import {
 	parseStoragePairs,
 	selectorRefusal,
 } from "./cli-args.js";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const { version: VERSION } = JSON.parse(
-	readFileSync(join(__dirname, "..", "package.json"), "utf-8"),
-);
+import { VERSION } from "./version.js";
 
 const args = process.argv.slice(2);
 
