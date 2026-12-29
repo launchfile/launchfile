@@ -46,7 +46,9 @@ const REGISTRY_PATH = join(
  *
  * `s3` `host`/`port`: this provider backs `s3` with a local MinIO, which is
  * addressable by host and port. Real S3 is a regional HTTPS endpoint with
- * neither, which is why the table keeps `s3` narrow.
+ * neither, which is why the table keeps `s3` narrow. Serving `s3` from MinIO
+ * is conformant: a type names a protocol and its registered properties, not a
+ * product (D-next).
  */
 const EXTENSIONS: Record<string, string[]> = {
 	elasticsearch: ["user", "password"],
