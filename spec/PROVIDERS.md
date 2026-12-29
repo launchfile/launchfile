@@ -179,7 +179,7 @@ The same Launchfile is therefore correct under both, and an author never hardcod
 
 ## 8. Deployment state & the event model 📐 (cross-invocation state design note)
 
-Providers persist deployment state so `status`/`env`/`down` work across shells, and so **separate invocations can compose one app** (`launch up backend && launch dev frontend`) by sharing the runtime-resolved values (actual ports, generated secrets, captures) that env inheritance cannot carry sibling-to-sibling.
+Providers persist deployment state so `status`/`env`/`down` work across shells, and so **separate invocations can compose one app** (`launchfile up --components backend && launchfile dev --components frontend`) by sharing the runtime-resolved values (actual ports, generated secrets, captures) that env inheritance cannot carry sibling-to-sibling.
 
 **Model:** event-sourced state, the file as the shared projection.
 
