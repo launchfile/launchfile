@@ -11,7 +11,8 @@
     "portability-lint-counts": "bun run src/portability-lint-counts.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "validate-catalog": "bun run src/validate-catalog.ts"
+    "validate-catalog": "bun run src/validate-catalog.ts",
+    "validate-examples": "bun run src/validate-examples.ts"
   },
   "dependencies": {
     "playwright": "^1.66.1",

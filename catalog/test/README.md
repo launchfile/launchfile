@@ -30,6 +30,9 @@ bun run build-index
 # Static checks only — schema + image-reference policy, nothing pulled or run
 bun run validate-catalog
 
+# spec/examples/** against the published JSON Schema
+bun run validate-examples
+
 # The unit suite (Vitest — `bun test` is blocked by scripts/test-guard.ts)
 bun run typecheck && bun run test
 ```
