@@ -148,6 +148,22 @@ export async function checkIdentity(
 }
 
 /**
+ * The components whose recorded process is still running. A live pid whose
+ * start time does not match the record belongs to something else and is left out.
+ */
+export async function runningComponents(
+	processes: Record<string, RecordedProcess>,
+	fns: SignalFns = realSignalFns,
+): Promise<Set<string>> {
+	const running = new Set<string>();
+	for (const [component, rec] of Object.entries(processes)) {
+		const identity = await checkIdentity(rec, fns);
+		if (identity === "alive-verified" || identity === "alive-unverified") running.add(component);
+	}
+	return running;
+}
+
+/**
  * Stop one recorded process: graceful SIGTERM to the group, then escalate to
  * SIGKILL after `graceMs` if it's still alive. Always targets the process GROUP
  * (negative pgid) so child processes the app spawned die too.

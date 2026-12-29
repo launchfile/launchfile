@@ -82,7 +82,7 @@ import { prepareFingerprint } from "./prepare-fingerprint.js";
 import { provisionStorage, storagePaths } from "./storage.js";
 import { HealthGateError, ProcessManager } from "./process-manager.js";
 import { withConfinementRefusal } from "./safe-path.js";
-import { stopRecordedProcesses } from "./process-stopper.js";
+import { runningComponents, stopRecordedProcesses } from "./process-stopper.js";
 import { shellScript } from "./shell.js";
 import { parseDuration } from "./bootstrap.js";
 import {
@@ -1046,8 +1046,13 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 	}
 
 	// 7. Allocate ports
-	const componentPorts = await inPhase("provision", failure(), () =>
-		allocatePorts(launch.components, launch.name, state.ports),
+	const componentPorts = await inPhase("provision", failure(), async () =>
+		allocatePorts(
+			launch.components,
+			launch.name,
+			state.ports,
+			await runningComponents(state.processes ?? {}),
+		),
 	);
 	state.ports = componentPorts;
 	// The key the printouts place a supplied publication URL on (§7, D-58
