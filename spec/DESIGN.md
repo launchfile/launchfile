@@ -1018,6 +1018,22 @@ The components branch already had no fallback ([D-66](#d-66-named-endpoint-prope
 
 ---
 
+### D-next: a `requires` type names a protocol and its registered properties — any implementation that supplies both satisfies it
+
+**Decision**: A backing-service `type` names a protocol plus the properties the registry lists for that type ([D-46](#d-46-resource-property-registry--vocabulary-is-standard-but-open)). A provider may satisfy the entry with any implementation that speaks the protocol and fills every one of those properties: MinIO for `s3`, Valkey for `redis`, a wire-compatible server for `postgres`. An app that needs a product's feature or version declares it with `uses:` ([D-65](#d-65-uses--a-requirement-declares-which-features-of-the-resource-the-app-uses)) or `version:`; the type name alone does not promise it. A provider SHOULD name the implementation it chose in its normal output (`PROVIDERS.md` §10 item 5), so an operator can see that `s3` is a local MinIO.
+
+This applies a rule already recorded three times to the ordinary case. [D-53](#d-53-host-capabilities-are-a-grantrefuse-fulfillment-mode-of-requiressupports--the-ratified-boundary) point 2 says `requires: postgres` names a wire protocol. [D-60](#d-60-https-origin--a-public-https-origin-is-a-mode-1-backing-service-provisioned-and-wired-or-refused) rule 1 and [D-64](#d-64-a-requires-entry-a-provider-cannot-provision-is-refused--provision-accept-supplied-or-refuse-for-every-type) rule 1 say a type is an interface, never a product.
+
+`s3` keeps no `host` or `port` in the vocabulary. The type is addressed by endpoint URL, and requiring a port would make a provider backed by a regional HTTPS endpoint invent one. A provider backed by a local object store may expose both as an extension.
+
+**Rejected**: *A type names a product, so no substitute is allowed* — `s3` would then run on one cloud only ([P-5](#p-5-provider-translatable)). *A substitute is allowed only where a decision names it* — every provider would need a spec change to pick an image, which is its own choice to make ([P-11](#p-11-separate-intent-from-execution)). *A MUST on naming the implementation* — no reported failure needs one.
+
+**Why**: `@launchfile/docker` serves both `minio` and `s3` from the same MinIO image, and no text said whether that was allowed ([#247](https://github.com/launchfile/launchfile/issues/247)). No field, schema or parser changes, and every existing Launchfile keeps its meaning ([P-13](#p-13-additive-extensibility)).
+
+**Conformance at adoption**: no provider changes. `@launchfile/docker` prints the images it pulls, backing services included. `@launchfile/macos-dev` prints the type it provisions, and names the server only when it starts one through Homebrew, so it follows the SHOULD in part.
+
+---
+
 ## 4. Known Limitations
 
 Each limitation includes the problem, current stance, and future considerations.

@@ -279,6 +279,8 @@ requires:
       DB_PASSWORD: $password
 ```
 
+**A type names an interface, never a product.** `type: s3` asks for the S3 API and the properties the [vocabulary table](#resource-property-vocabulary) registers for `s3`. It does not ask for Amazon S3. Any implementation that speaks the type's protocol and supplies every registered property satisfies the entry: a MinIO server for `s3`, a Valkey server for `redis`. The provider chooses which one. An app that needs a particular feature or version says so with [`uses`](#resource-uses) or [`version`](#version-constraints), not by expecting a particular product ([D-next](DESIGN.md#d-next-a-requires-type-names-a-protocol-and-its-registered-properties--any-implementation-that-supplies-both-satisfies-it)).
+
 ### Resource naming
 
 By default, a resource's name is its `type`. Expression references like `$postgres.host` use this name. When an app requires multiple instances of the same type, use the `name` field to distinguish them:
@@ -1298,6 +1300,8 @@ Each resource type exposes well-known properties for use in `set_env` expression
 | `certificate` | `cert_file`, `key_file` |
 
 Not every type registers `url`: [`certificate`](#native-tls-with-a-certificate-binding) registers two app-filesystem paths and no address at all. Where a type does register it, the `url` property is the fully-formed address of the resource — a connection string for a backing service (e.g. `postgresql://user:pass@host:5432/dbname`), and the public origin for [`https-origin`](#public-https-origins) (e.g. `https://vault.example.com`, the same value as `$app.url`). Where a type registers more than one property, the others provide individual components for apps that require them separately.
+
+`s3` has no `host` or `port`. The type is addressed by its endpoint URL, and a regional HTTPS endpoint has no separate port to report. A provider that serves `s3` from a local object store may expose both as a platform-specific extension, and the advisory warning on a reference to them is intended.
 
 `key_file` — and every `*_key` / `*_key_file` property name, in any type's vocabulary or outside one — is **credential-bearing**: a provider registers its value with its redactor before generating anything, exactly as it does for `password`, `secret_key` and `access_key` ([D-56](DESIGN.md#d-56-orchestrator-satisfied-requiressupports--the-supplied-resource-channel) rule 5). Membership of a type's vocabulary never turns that off.
 
