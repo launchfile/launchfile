@@ -1,5 +1,23 @@
 # @launchfile/macos-dev
 
+## 0.16.0
+
+### Minor Changes
+
+- [#674](https://github.com/launchfile/launchfile/pull/674) [`b2eb718`](https://github.com/launchfile/launchfile/commit/b2eb718ad54de5077701576a705462b74f22fae1) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - A declared primary whose component is refused resolves the empty `$app.*` address whatever refused it (D-72, D-76, [#588](https://github.com/launchfile/launchfile/issues/588)). One refusal set (`refusedComponents`, the union of the five per-cause helpers) is read before `up`'s refusals remove anything; `up` records `--with-optional` in state beside the publication context, and `env` and `bootstrap` compute the set from the file and those recorded inputs, so a certificate refusal (D-61 rule 5) empties `$app.*` on all three verbs. Before, only the `https-origin` scheme check emptied the address, and a `supports:` primary was never refused. `declaredPrimary` now takes the refusal set in place of `appUrl`.
+
+- [#830](https://github.com/launchfile/launchfile/pull/830) [`3cf487a`](https://github.com/launchfile/launchfile/commit/3cf487ae0ec611dae2f6a8e2b854be150673a4d5) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - An unsupplied `required:` variable now refuses a native launch with a `LaunchError` instead of exiting the process ([#663](https://github.com/launchfile/launchfile/issues/663), D-52). `launchUp` throws the newly exported `UnsuppliedRequiredEnvError`, whose failure record is in phase `resolve` and names each blocking component and variable, never a value. `launchfile up --native` writes that record, prints the same message as before and exits 1, so `launchfile diagnose` reports the refusal instead of an older, unrelated failure. The standalone `launch up` prints the same message and exits 1 as before.
+
+### Patch Changes
+
+- [#674](https://github.com/launchfile/launchfile/pull/674) [`3fd7f95`](https://github.com/launchfile/launchfile/commit/3fd7f951fc703de625696049e22c5b6334865761) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - `up` no longer misses a component that exits within moments of starting. The process manager attached its `exit` listener only after closing the log descriptor it hands the child; a component that exited during that close (a fast `exit 1` on a loaded host) was never seen, so `up` counted it as up once the watch window closed, and shutdown waited on an exit that had already happened. The listener is now attached before anything awaits ([#526](https://github.com/launchfile/launchfile/issues/526)'s exit gate).
+
+- [#831](https://github.com/launchfile/launchfile/pull/831) [`557858e`](https://github.com/launchfile/launchfile/commit/557858e98f2ce26673b1f353134e2f82e75d06f5) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - A host port counts as free only when both `127.0.0.1` and `0.0.0.0` accept a bind, and a `udp` endpoint is probed with a UDP socket ([#704](https://github.com/launchfile/launchfile/issues/704)). The probe tried TCP on `127.0.0.1` alone, so a port that another process held on the wildcard address, as Docker Desktop does for a published container, was handed out again. This is the rule the docker provider applies. A component whose own process is still running keeps its saved port.
+
+- [#832](https://github.com/launchfile/launchfile/pull/832) [`adacaf3`](https://github.com/launchfile/launchfile/commit/adacaf36a34c13b6566d437b2f9e3ea0cf0d5976) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - `--no-color` and `NO_COLOR` now turn off the coloured `[<component>]` log prefixes of `launchfile up --native` and `launchfile dev`, and the prefixes are plain when stdout is not a terminal, so `launchfile up --native > run.log` writes no escape codes ([#710](https://github.com/launchfile/launchfile/issues/710)). `launchUp` accepts a `noColor` option.
+- Updated dependencies [[`41983de`](https://github.com/launchfile/launchfile/commit/41983de0d5cbd606f6585769d763a9aa550df426)]:
+  - @launchfile/sdk@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes

@@ -1,5 +1,16 @@
 # launchfile
 
+## 0.16.0
+
+### Patch Changes
+
+- [#830](https://github.com/launchfile/launchfile/pull/830) [`3cf487a`](https://github.com/launchfile/launchfile/commit/3cf487ae0ec611dae2f6a8e2b854be150673a4d5) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - An unsupplied `required:` variable now refuses a native launch with a `LaunchError` instead of exiting the process ([#663](https://github.com/launchfile/launchfile/issues/663), D-52). `launchUp` throws the newly exported `UnsuppliedRequiredEnvError`, whose failure record is in phase `resolve` and names each blocking component and variable, never a value. `launchfile up --native` writes that record, prints the same message as before and exits 1, so `launchfile diagnose` reports the refusal instead of an older, unrelated failure. The standalone `launch up` prints the same message and exits 1 as before.
+
+- [#832](https://github.com/launchfile/launchfile/pull/832) [`adacaf3`](https://github.com/launchfile/launchfile/commit/adacaf36a34c13b6566d437b2f9e3ea0cf0d5976) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - `--no-color` and `NO_COLOR` now turn off the coloured `[<component>]` log prefixes of `launchfile up --native` and `launchfile dev`, and the prefixes are plain when stdout is not a terminal, so `launchfile up --native > run.log` writes no escape codes ([#710](https://github.com/launchfile/launchfile/issues/710)). `launchUp` accepts a `noColor` option.
+- Updated dependencies [[`b2eb718`](https://github.com/launchfile/launchfile/commit/b2eb718ad54de5077701576a705462b74f22fae1), [`5f6375a`](https://github.com/launchfile/launchfile/commit/5f6375a7b835fcd4556fe6e664d4cebf5ed36449), [`41983de`](https://github.com/launchfile/launchfile/commit/41983de0d5cbd606f6585769d763a9aa550df426)]:
+  - @launchfile/docker@0.16.0
+  - @launchfile/sdk@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes

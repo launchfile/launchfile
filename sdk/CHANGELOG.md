@@ -1,5 +1,11 @@
 # @launchfile/sdk
 
+## 0.16.0
+
+### Patch Changes
+
+- [#827](https://github.com/launchfile/launchfile/pull/827) [`41983de`](https://github.com/launchfile/launchfile/commit/41983de0d5cbd606f6585769d763a9aa550df426) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - Inherited `platform`, `host`, and `build.args`/`build.secrets` are now copied per component ([#675](https://github.com/launchfile/launchfile/issues/675)). Before, every component that inherited one of them from the top level held the same array or object, so changing it on one component changed the others. Which value a component gets is unchanged (D-25).
+
 ## 0.15.0
 
 ### Minor Changes

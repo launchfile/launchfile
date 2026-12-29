@@ -1,5 +1,18 @@
 # @launchfile/docker
 
+## 0.16.0
+
+### Minor Changes
+
+- [#674](https://github.com/launchfile/launchfile/pull/674) [`b2eb718`](https://github.com/launchfile/launchfile/commit/b2eb718ad54de5077701576a705462b74f22fae1) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - A declared primary whose component is refused resolves the empty `$app.*` address whatever refused it (D-72, D-76, [#588](https://github.com/launchfile/launchfile/issues/588)). One refusal set (`refusedComponents`, exported) is decided before `$app.*` from the publication context, the supplied resources and the certificate plan; the compose generator applies it per component, and `planBootstraps` and `planReleases` compute it from the same inputs (they now accept `resources`). Before, only a `requires:` `https-origin` entry whose scheme check failed emptied the address, so a primary refused for a host capability, a certificate, an unprovisionable type, an object-store bucket name no S3 server accepts (D-64, [#761](https://github.com/launchfile/launchfile/issues/761)) or an uncovered use handed surviving siblings the supplied URL — an origin nothing answers at. A component with no `image` or `build` that also meets a refusal cause is now refused rather than skipped (D-76 rule 4). `declaredPrimaryEndpoint` now takes the refusal set in place of `appUrl`. `bootstrap` and `release` now pass the active certificate bindings to `$app.*` resolution, as `up` does, so `$app.scheme`, `$app.url` and `$app.tls` agree on all three verbs (D-63 rule 2). With a host capability grant policy (`hostCapabilities`), the set reads the policy's answers: a required capability it refuses, or a grant that cannot apply, empties a refused primary's `$app.*`, and a granted one refuses nothing; `planBootstraps` and `planReleases` accept the same policy.
+
+- [#755](https://github.com/launchfile/launchfile/pull/755) [`5f6375a`](https://github.com/launchfile/launchfile/commit/5f6375a7b835fcd4556fe6e664d4cebf5ed36449) Thanks [@launchfile-steward](https://github.com/apps/launchfile-steward)! - `ComposeOpts.resourcePorts` runs a provisioned `postgres`, `mysql` or `mariadb` on a container port other than the engine default ([#568](https://github.com/launchfile/launchfile/issues/568)). The engine listens on the chosen port, its healthcheck probes that port, and the `port` and `url` properties publish it, so a run on a non-default port fails an entry that ignores `$port`. Each value must be an integer from 1 to 65535; anything else throws `InvalidResourcePortError`. Without the option the generated compose file is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [[`41983de`](https://github.com/launchfile/launchfile/commit/41983de0d5cbd606f6585769d763a9aa550df426)]:
+  - @launchfile/sdk@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes
