@@ -52,7 +52,9 @@ same `$`-expression resolves to a live AWS address:
 - `$app.url` → `http://${aws_lb.main.dns_name}`
 - `requires.postgres` `set_env: { DATABASE_URL: $url }` →
   `postgres://launchfile:${random_password…}@${aws_db_instance….address}:5432/<db>`
-- `$components.<name>.url` → `http://${aws_instance.<name>.private_ip}:<port>`
+- `$components.<name>.url` → `<scheme>://${aws_instance.<name>.private_ip}:<port>`,
+  where the first `provides` entry's `protocol` gives the scheme (`http`, `https`, `ws`).
+  A `tcp`, `udp` or `grpc` entry has no `url`, so the expression resolves to `""`
 - `$storage.<name>.path` → the declared mount path
 
 ## Minted secrets survive a re-translate

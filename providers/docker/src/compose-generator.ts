@@ -16,7 +16,6 @@ import {
 	atEntryLabel,
 	checkVersionRange,
 	type DbIndexes,
-	effectiveListener,
 	endpointProperties,
 	httpsOriginSatisfied,
 	indexOperatorStoragePaths,
@@ -25,6 +24,7 @@ import {
 	type NormalizedLaunch,
 	type NormalizedRequirement,
 	namedDatabase,
+	primaryEndpointProperties,
 	RESOURCE_PROPERTY_VOCABULARY,
 	type ResolverContext,
 	resolveExpression,
@@ -1495,24 +1495,12 @@ export function launchToCompose(
 			// endpoint is reachable by sibling components, including one marked
 			// `exposed: false`, which speaks to the host boundary and not to the
 			// container network.
-			//
-			// The scheme here follows `effectiveListener(...).active` — `https`
-			// only when a certificate bound to the entry is active. That is NOT
-			// the effective protocol of D-61 rule 2, which is also `https` when
-			// the entry declares `protocol: https` with no binding; this site
-			// writes `http://` for that entry. #391 tracks the fix, along with
-			// the hardcoded `http://` for non-web listener protocols. The
-			// published-address derivation below reads
-			// `effectiveListener(...).protocol` and does not share this defect.
-			const primaryListener = effectiveListener(
-				component.provides[0]!,
-				certificates.active,
-			);
-			const containerPort = primaryListener.port;
 			componentMap[componentName] = {
-				url: `${primaryListener.active ? "https" : "http"}://${serviceName}:${containerPort}`,
-				host: serviceName,
-				port: containerPort,
+				...primaryEndpointProperties(
+					component.provides[0]!,
+					serviceName,
+					certificates.active,
+				),
 				// Per-endpoint properties for `$components.<name>.<endpoint>.<prop>`
 				// (D-6, D-66). A container binds every port it declares, so each
 				// named endpoint is reachable at the service name and its own

@@ -563,6 +563,47 @@ components:
 		);
 	});
 
+	it.each([
+		["http", "http://${aws_instance.stack_backend.private_ip}:4000"],
+		["https", "https://${aws_instance.stack_backend.private_ip}:4000"],
+		["ws", "ws://${aws_instance.stack_backend.private_ip}:4000"],
+		["tcp", ""],
+		["udp", ""],
+		["grpc", ""],
+	])("builds $components.<name>.url from a %s listener", (protocol, url) => {
+		const { hcl } = tf(`
+version: launch/v1
+name: stack
+components:
+  backend:
+    runtime: node
+    provides:
+      - protocol: ${protocol}
+        port: 4000
+    commands:
+      start: "node api.js"
+  frontend:
+    runtime: node
+    provides:
+      - protocol: http
+        port: 3001
+        exposed: true
+    env:
+      BACKEND_URL:
+        default: $components.backend.url
+      BACKEND_PORT:
+        default: $components.backend.port
+    commands:
+      start: "node web.js"
+`);
+		expect(hcl).toContain(
+			`name = "/launchfile/stack/frontend/BACKEND_URL"\n  type = "String"\n  value = "${url}"`,
+		);
+		expect(hcl).toContain(
+			'name = "/launchfile/stack/frontend/BACKEND_PORT"\n  type = "String"\n  value = "4000"',
+		);
+	});
+
 	it("keeps the declared listener on a bound endpoint — this provider activates no certificate (D-61 rule 5, D-66 rule 3)", () => {
 		const { hcl } = tf(`
 version: launch/v1
@@ -594,6 +635,8 @@ components:
         default: $components.backend.web.url
       WEB_PROTOCOL:
         default: $components.backend.web.protocol
+      BACKEND_URL:
+        default: $components.backend.url
     commands:
       start: "node web.js"
 `);
@@ -604,6 +647,9 @@ components:
 		);
 		expect(hcl).toContain(
 			'name = "/launchfile/stack/frontend/WEB_PROTOCOL"\n  type = "String"\n  value = "http"',
+		);
+		expect(hcl).toContain(
+			'name = "/launchfile/stack/frontend/BACKEND_URL"\n  type = "String"\n  value = "http://${aws_instance.stack_backend.private_ip}:3000"',
 		);
 	});
 });

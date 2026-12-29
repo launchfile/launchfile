@@ -596,6 +596,40 @@ components:
 		expect(result.ports).toEqual({ api: 13000, web: 18080 });
 	});
 
+	it.each([
+		["http", "http://stack-api:4000"],
+		["https", "https://stack-api:4000"],
+		["ws", "ws://stack-api:4000"],
+		["tcp", ""],
+		["udp", ""],
+		["grpc", ""],
+	])("builds $components.<name>.url from a %s listener", (protocol, url) => {
+		const launch = readLaunch(`
+name: stack
+components:
+  api:
+    image: api-like
+    provides:
+      - port: 4000
+        protocol: ${protocol}
+      - port: 8080
+        protocol: http
+        exposed: true
+  web:
+    image: nginx
+    env:
+      API_URL: $components.api.url
+      API_ADDR: $components.api.host:$components.api.port
+`);
+		const doc = parse(launchToCompose(launch).yaml) as {
+			services: Record<string, { environment?: Record<string, string> }>;
+		};
+		const env = doc.services["stack-web"]!.environment!;
+		expect(env.API_URL).toBe(url);
+		// The first declared entry stays the anchor, exposed or not.
+		expect(env.API_ADDR).toBe("stack-api:4000");
+	});
+
 	it("resolves an unnamed endpoint reference to empty, not to the primary port", () => {
 		// The named form must never answer with another endpoint's value: a
 		// sibling would wire itself to a live, plausible, wrong port silently.

@@ -23,6 +23,7 @@ import {
 	type NormalizedEnvVar,
 	type NormalizedLaunch,
 	type NormalizedRequirement,
+	primaryEndpointProperties,
 	type ResolverContext,
 	type RestartPolicy,
 	resolveExpression,
@@ -476,9 +477,7 @@ export function translate(
 		const compTf = tfName(name);
 		const ip = `\${aws_instance.${appTf}_${compTf}.private_ip}`;
 		componentMap[name] = {
-			host: ip,
-			port: first.port,
-			url: `http://${ip}:${first.port}`,
+			...primaryEndpointProperties(first, ip),
 			// Per-endpoint properties for `$components.<name>.<endpoint>.<prop>`
 			// (D-6, D-66). Each instance binds every port its component
 			// declares, so a named endpoint is reachable at the same private IP

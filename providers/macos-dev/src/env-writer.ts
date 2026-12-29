@@ -15,6 +15,7 @@ import {
 	type NormalizedComponent,
 	type NormalizedLaunch,
 	parseUseKey,
+	primaryEndpointProperties,
 	REFUSED_PRIMARY_ADDRESS,
 	type ResolverContext,
 	type Secret,
@@ -29,6 +30,7 @@ import {
 	declaredPrimary,
 	wireHttpsOrigins,
 } from "./https-origin.js";
+import { anchorEndpoint } from "./port-allocator.js";
 import { refusedComponents } from "./refusals.js";
 import { getProvisioner } from "./resources/index.js";
 import type { ResourceProperties } from "./resources/types.js";
@@ -236,8 +238,9 @@ function allocatedEndpoints(
  *
  * `declared` carries the declared components, whose `provides` entries are
  * what the named-endpoint form `$components.<name>.<endpoint>.<prop>`
- * (D-6, D-66) resolves against. Omit it and only the primary
- * `url`/`host`/`port` are registered.
+ * (D-6, D-66) resolves against, and whose anchor entry gives the primary
+ * `url` its scheme. Omit it and only the primary `url`/`host`/`port` are
+ * registered, with an `http` url.
  */
 export function buildResolverContext(
 	resourceMap: Record<string, ResourceProperties>,
@@ -251,10 +254,11 @@ export function buildResolverContext(
 	// Build components map from ports
 	const components: Record<string, Record<string, string | number>> = {};
 	for (const [name, port] of Object.entries(componentPorts)) {
+		const anchor = anchorEndpoint(declared?.[name]?.provides);
 		components[name] = {
-			url: `http://localhost:${port}`,
-			host: "localhost",
-			port,
+			...(anchor
+				? primaryEndpointProperties(anchor, "localhost", undefined, port)
+				: { url: `http://localhost:${port}`, host: "localhost", port }),
 			...endpointProperties(
 				allocatedEndpoints(declared?.[name], port),
 				"localhost",

@@ -116,6 +116,40 @@ describe("buildResolverContext — named endpoints (D-6)", () => {
 
 		expect(resolveExpression("$components.api.web.url", ctx)).toBe("http://localhost:3000");
 		expect(resolveExpression("$components.api.web.protocol", ctx)).toBe("http");
+		expect(resolveExpression("$components.api.url", ctx)).toBe("http://localhost:3000");
+	});
+
+	it.each([
+		["http", "http://localhost:3000"],
+		["https", "https://localhost:3000"],
+		["ws", "ws://localhost:3000"],
+		["tcp", ""],
+		["udp", ""],
+		["grpc", ""],
+	] as const)("builds $components.<name>.url from a %s listener", (protocol, url) => {
+		const ctx = buildResolverContext({}, { api: 3000 }, {}, NO_APP, {}, {}, {
+			api: component([{ protocol, port: 3000 }]),
+		});
+
+		expect(resolveExpression("$components.api.url", ctx)).toBe(url);
+		expect(resolveExpression("$components.api.port", ctx)).toBe("3000");
+	});
+
+	it("reads the scheme of the endpoint the allocated port belongs to", () => {
+		// The allocator anchors on the exposed entry, so the port and the scheme
+		// describe one listener, on its declared port or a moved one.
+		const api = component([
+			{ protocol: "tcp", port: 9000 },
+			{ protocol: "ws", port: 8080, exposed: true },
+		]);
+		const url = (port: number): string =>
+			resolveExpression(
+				"$components.api.url",
+				buildResolverContext({}, { api: port }, {}, NO_APP, {}, {}, { api }),
+			);
+
+		expect(url(8080)).toBe("ws://localhost:8080");
+		expect(url(49213)).toBe("ws://localhost:49213");
 	});
 
 	it("keeps the old shape when no component metadata is supplied", () => {
