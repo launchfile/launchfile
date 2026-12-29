@@ -1,5 +1,7 @@
+import { readLaunch } from "@launchfile/sdk";
 import { describe, expect, it } from "vitest";
 import { Conformance, renderConformanceReport } from "../gaps.js";
+import { translate } from "../translate.js";
 
 function report(): string {
 	const c = new Conformance();
@@ -43,5 +45,45 @@ describe("renderConformanceReport severity legend", () => {
 		const text = renderConformanceReport([]);
 		expect(text).toContain("**Gap severity**");
 		expect(text).toContain("`nice-to-have`");
+	});
+});
+
+describe("renderConformanceReport gap summary", () => {
+	it("counts root-cause gaps apart from the fields they leave untranslated", () => {
+		const { conformance } = translate(
+			readLaunch(`
+name: demo
+image: demo/app:1
+provides:
+  - protocol: http
+    port: 3000
+restart: always
+storage:
+  data:
+    path: /data
+`),
+		);
+		expect(conformance.gaps.map((g) => g.field)).toEqual([
+			"image",
+			"restart",
+			"storage:data",
+			"provides:http:3000",
+		]);
+
+		const text = renderConformanceReport([
+			{ name: "demo", source: "demo/Launchfile", conformance },
+		]);
+		expect(text).toContain(
+			"- **1** root-cause gaps, **3** declared fields not translated because of them (4 rows; never silently dropped)",
+		);
+		for (const g of conformance.gaps) {
+			expect(text).toContain(`\`${g.field}\` _(default)_: ${g.reason}`);
+		}
+	});
+
+	it("counts every gap as a root cause when no component stops early", () => {
+		expect(report()).toContain(
+			"- **1** root-cause gaps, **0** declared fields not translated because of them (1 rows; never silently dropped)",
+		);
 	});
 });

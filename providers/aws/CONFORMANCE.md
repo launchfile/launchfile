@@ -14,7 +14,7 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 - **85** Launchfile(s) translated
 - **165** field mappings
-- **402** gaps logged (never silently dropped)
+- **98** root-cause gaps, **304** declared fields not translated because of them (402 rows; never silently dropped)
 - **8** specializations safely ignored
 
 ### Distinct gaps
