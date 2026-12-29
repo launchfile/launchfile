@@ -21,6 +21,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node
 import { resolve, dirname } from "node:path";
 import { parse } from "yaml";
 import { readLaunch } from "../../../sdk/src/reader.ts";
+import { parseUrl } from "./cli-args.ts";
 import { collectFailureLogs } from "./failure-logs.ts";
 import { launchToCompose } from "./launch-to-compose.ts";
 import { dockerManifestFetcher, downloadSizeMb, formatPlatform } from "./image-size.ts";
@@ -34,16 +35,19 @@ const args = process.argv.slice(2);
 // or `--flag <v>`. They are pulled out before the flag/positional split so a
 // value is never mistaken for the app name.
 let appUrl: string | undefined;
+try {
+  appUrl = parseUrl(args);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
 let waitTimeoutArg: string | undefined;
 const rest: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]!;
-  if (arg.startsWith("--url=")) {
-    appUrl = arg.slice("--url=".length);
-    continue;
-  }
+  if (arg.startsWith("--url=") || arg.startsWith("--url ")) continue;
   if (arg === "--url") {
-    appUrl = args[++i];
+    i++;
     continue;
   }
   if (arg.startsWith("--wait-timeout=")) {
@@ -68,10 +72,6 @@ if (!appName) {
   console.error(
     "Usage: bun run src/test-app.ts <app-name> [--keep] [--dry-run] [--url <public-url>] [--wait-timeout <seconds>]",
   );
-  process.exit(1);
-}
-if (appUrl !== undefined && appUrl.length === 0) {
-  console.error("--url needs a value, e.g. --url https://app.example.test");
   process.exit(1);
 }
 

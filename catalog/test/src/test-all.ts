@@ -18,7 +18,7 @@
 
 import { resolve } from "node:path";
 import { buildTiers, loadEntries } from "./build-index.ts";
-import { parseTier } from "./cli-args.ts";
+import { parseTier, parseUrl } from "./cli-args.ts";
 import { skipsForHttpsOrigin } from "./https-origin-skip.ts";
 
 const ENTRIES = loadEntries(resolve(import.meta.dir, "..", ".."));
@@ -29,19 +29,15 @@ const NEEDS_HTTPS_ORIGIN = new Set(ENTRIES.filter((e) => e.requiresHttpsOrigin).
 
 const args = process.argv.slice(2);
 let selectedTier: number | undefined;
+let appUrl: string | undefined;
 try {
   selectedTier = parseTier(args);
+  appUrl = parseUrl(args);
 } catch (err) {
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 }
 const dryRun = args.includes("--dry-run");
-const urlFlag = args.find((a) => a.startsWith("--url="));
-const appUrl = urlFlag
-  ? urlFlag.slice("--url=".length)
-  : args.includes("--url")
-    ? args[args.indexOf("--url") + 1]
-    : undefined;
 const extraFlags = [
   ...(dryRun ? ["--dry-run"] : []),
   ...(appUrl ? ["--url", appUrl] : []),
