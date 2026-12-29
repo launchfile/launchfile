@@ -83,8 +83,8 @@ const captureYaml = captureYamlRaw.replace(/^#.*\n/gm, "").trim();
 <h2 id="command-interpretation">Commands run in a shell</h2>
 
 <p>
-  A command string is handed to a POSIX shell, so <code>&&</code>, pipes, redirection and variable expansion all work
-  the way you'd write them at a terminal:
+  A command string is handed to a POSIX shell, so <code>&&</code>, pipes and redirection all work the way you'd write
+  them at a terminal:
 </p>
 
 <pre><code>{`commands:
@@ -93,6 +93,27 @@ const captureYaml = captureYamlRaw.replace(/^#.*\n/gm, "").trim();
 <p>
   A provider that can't offer a shell has to say the command went unhonored rather than guess at it — splitting on
   whitespace and running the first word would quietly execute half of what you wrote.
+</p>
+
+<p>
+  One thing differs from a terminal: <code>$</code> is the Launchfile's. References such as <code>$app.url</code> or
+  <code>$postgres.url</code> are filled in before the shell sees the command. A variable the <em>shell</em> should
+  expand is written with two dollar signs:
+</p>
+
+<pre><code>{`commands:
+  bootstrap: "my-cli create-admin --url $app.url --home $$HOME"
+  start: "my-server --port $\${PORT:-8080}"`}</code></pre>
+
+<p>
+  A bare <code>$HOME</code> names nothing in the Launchfile, so it becomes an empty string.
+  <code>launchfile validate</code> warns when it finds one. It also warns when a pipe touches a reference, because
+  <code>$app.url|wc</code> reads as a transform: write <code>{"${app.url}|wc"}</code> or put a space before the pipe.
+</p>
+
+<p>
+  The reference providers do not follow this on every command yet. On <code>@launchfile/macos-dev</code>, only
+  <code>bootstrap</code> does. The <a href="https://launchfile.org/providers/">provider contract</a> lists each one.
 </p>
 
 <h2 id="timeouts">Timeouts and durations</h2>

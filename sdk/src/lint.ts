@@ -10,8 +10,8 @@
 
 import {
 	APP_ENDPOINT_PROPERTIES,
-	isExpression,
-	parseExpression,
+	parseReferences,
+	TRANSFORMS,
 } from "./resolver.js";
 import {
 	RESOURCE_PROPERTY_VOCABULARY,
@@ -134,17 +134,7 @@ interface BareReference {
  * segment names a namespace or another resource, not a property of this one.
  */
 function bareReferences(value: string): BareReference[] {
-	const parsed = parseExpression(value);
-	const refs: { path: string[]; fallback?: string }[] =
-		parsed.kind === "reference"
-			? [parsed]
-			: parsed.kind === "template"
-				? parsed.parts.filter(
-						(p): p is { kind: "ref"; path: string[]; fallback?: string } =>
-							p.kind === "ref",
-					)
-				: [];
-	return refs
+	return parseReferences(value)
 		.filter((r) => r.path.length === 1 && !RESERVED_NAMESPACES.has(r.path[0]!))
 		.map((r) => ({ prop: r.path[0]!, fallback: r.fallback }));
 }
@@ -252,9 +242,9 @@ function checkResourceUses(launch: NormalizedLaunch, warnings: string[]): void {
  * check asks whether a property is in a *known* resource's vocabulary; this
  * one asks whether there is any resource at all to resolve against, so it
  * applies regardless of vocabulary. Warn-only — never touches `resolver.ts`
- * or changes what a value resolves to. Command-string references
- * (`commands.*.command`) fail the same way but are #227's scope, not this
- * one's; both share {@link bareReferences} so the two checks can't drift.
+ * or changes what a value resolves to. Command
+ * slots have their own check, {@link checkCommandReferences}: there the
+ * likely intent is a shell variable, so the advice differs.
  * Covers both the literal (`env: { PORT: "$host" }`) and expanded
  * (`env: { PORT: { default: "$host" } }`) forms — both normalize to
  * `NormalizedEnvVar.default`.
@@ -421,26 +411,31 @@ function checkPortability(
 
 /** One `$app.endpoints…` reference found at a Launchfile expression site. */
 export interface AppEndpointReference {
-	/** The component whose `env:` or `set_env:` carries the reference. */
+	/** The component that carries the reference. */
 	component: string;
-	/** Where in that component — `env.<KEY>` or `<requires|supports>[<name>].set_env.<KEY>`. */
+	/**
+	 * Where in that component — `env.<KEY>`,
+	 * `<requires|supports>[<name>].set_env.<KEY>`, `commands.<slot>` or
+	 * `health.command`.
+	 */
 	site: string;
 	/** The reference path after `$`: `["app", "endpoints", <name>?, <property>?, …]`. */
 	path: string[];
 }
 
-/** Every reference path in one expression value, whatever its shape. */
-function referencePaths(value: string): string[][] {
-	if (!isExpression(value)) return [];
-	const parsed = parseExpression(value);
-	if (parsed.kind === "reference") return [parsed.path];
-	if (parsed.kind === "template") {
-		return parsed.parts.flatMap((p) => (p.kind === "ref" ? [p.path] : []));
+/** The command slots a component carries (D-next): every `commands.*` value and `health.command`. */
+function* commandSlots(
+	component: NormalizedComponent,
+): Generator<{ site: string; value: string }> {
+	for (const [slot, { command }] of Object.entries(component.commands ?? {})) {
+		yield { site: `commands.${slot}`, value: command };
 	}
-	return [];
+	if (component.health?.command !== undefined) {
+		yield { site: "health.command", value: component.health.command };
+	}
 }
 
-/** The expression sites a component carries: `env:` defaults and every `set_env:`. */
+/** The expression sites a component carries: `env:` defaults, every `set_env:`, and the command slots. */
 function* expressionSites(
 	component: NormalizedComponent,
 ): Generator<{ site: string; value: string }> {
@@ -459,14 +454,85 @@ function* expressionSites(
 			}
 		}
 	}
+	yield* commandSlots(component);
 }
 
 /**
- * Every `$app.endpoints…` reference in a Launchfile's `env:` defaults and
- * `set_env:` values (D-63), in declaration order. Providers use it to say
- * which named endpoints an app actually asks for, so a provider that
- * publishes no per-endpoint address warns about the endpoints the file
- * references and stays silent about the rest.
+ * Command-slot reference check (D-next, #227): a command resolves with no
+ * enclosing resource, so a single-segment reference never resolves, and
+ * neither does a longer one whose first segment is not a reserved namespace or
+ * a resource the file declares. Either way the shell receives an empty string
+ * (or the fallback) where the author most likely meant a shell variable, which
+ * is written `$$NAME`. Resources are read from every component, because a
+ * provider MAY register a sibling's resource. Host-capability entries (D-44)
+ * are not resources.
+ */
+function checkCommandReferences(
+	launch: NormalizedLaunch,
+	warnings: string[],
+): void {
+	const namespaces = new Set(RESERVED_NAMESPACES);
+	for (const component of Object.values(launch.components)) {
+		for (const req of [
+			...(component.requires ?? []),
+			...(component.supports ?? []),
+		]) {
+			if (!req.host) namespaces.add(resourceName(req));
+		}
+	}
+
+	for (const [componentName, component] of Object.entries(launch.components)) {
+		const where = componentName === "default" ? "(top-level)" : componentName;
+		for (const { site, value } of commandSlots(component)) {
+			for (const ref of parseReferences(value)) {
+				if (ref.path.length > 1 && namespaces.has(ref.path[0]!)) continue;
+				const outcome =
+					ref.fallback !== undefined
+						? `the shell always receives the fallback "${ref.fallback}"`
+						: "the shell receives an empty string";
+				warnings.push(
+					`${where}: ${site}: "${ref.written}" names no value a command can read, so ` +
+						`${outcome} — did you mean the shell's own "$${ref.written}"?`,
+				);
+			}
+		}
+	}
+}
+
+/**
+ * Unknown-transform check (D-32, D-next): `|` after a reference starts a
+ * transform, and text that names no defined transform is dropped. That is what
+ * a shell pipe written against a bare reference looks like, in any field.
+ */
+function checkUnknownTransforms(
+	launch: NormalizedLaunch,
+	warnings: string[],
+): void {
+	for (const [componentName, component] of Object.entries(launch.components)) {
+		const where = componentName === "default" ? "(top-level)" : componentName;
+		for (const { site, value } of expressionSites(component)) {
+			for (const ref of parseReferences(value)) {
+				if (ref.unknownTransform === undefined) continue;
+				const dropped = ref.unknownTransform;
+				const [head = "", tail = ""] = ref.written.split(dropped);
+				const kept = head.startsWith("${") ? head + tail : `\${${head.slice(1)}}`;
+				warnings.push(
+					`${where}: ${site}: "${dropped}" in "${ref.written}" names no ` +
+						`transform (known: ${[...TRANSFORMS].join(", ")}) and is dropped — to keep ` +
+						`it as text, such as a shell pipe, write "${kept}${dropped}" ` +
+						'or put a space before the "|"',
+				);
+			}
+		}
+	}
+}
+
+/**
+ * Every `$app.endpoints…` reference in a Launchfile's `env:` defaults,
+ * `set_env:` values and command slots (D-63, D-next), in declaration order.
+ * Providers use it to say which named endpoints an app actually asks for, so a
+ * provider that publishes no per-endpoint address warns about the endpoints the
+ * file references and stays silent about the rest.
  */
 export function appEndpointReferences(
 	launch: NormalizedLaunch,
@@ -474,7 +540,7 @@ export function appEndpointReferences(
 	const refs: AppEndpointReference[] = [];
 	for (const [component, def] of Object.entries(launch.components)) {
 		for (const { site, value } of expressionSites(def)) {
-			for (const path of referencePaths(value)) {
+			for (const { path } of parseReferences(value)) {
 				if (path[0] === "app" && path[1] === "endpoints") {
 					refs.push({ component, site, path });
 				}
@@ -610,6 +676,10 @@ function checkPrimaryWithoutAppHost(
  * - Non-standard resource properties (D-46): see {@link checkResourceProperties}.
  * - Bare references in `env:` values that can never resolve (#184): see
  *   {@link checkEnvBareReferences}.
+ * - References in a command slot that can never resolve (#227): see
+ *   {@link checkCommandReferences}.
+ * - Text after a reference's `|` that names no transform (D-32): see
+ *   {@link checkUnknownTransforms}.
  * - The same env var minted by `generator: secret`/`uuid` in 2+ components
  *   (D-49): see {@link checkRepeatedEnvGenerators}.
  * - Reduced-portability build path and source reachability (D-40, D-43): see
@@ -681,6 +751,8 @@ export function lintLaunch(
 	checkResourceProperties(launch, warnings);
 	checkResourceUses(launch, warnings);
 	checkEnvBareReferences(launch, warnings);
+	checkCommandReferences(launch, warnings);
+	checkUnknownTransforms(launch, warnings);
 	checkRepeatedEnvGenerators(launch, warnings);
 	checkAppEndpointReferences(launch, warnings);
 	checkPrimaryWithoutAppHost(launch, warnings);

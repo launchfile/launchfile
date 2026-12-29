@@ -174,6 +174,7 @@ the source.
 |----------|-------------|
 | `parseExpression(value)` | Parse a `$`-expression into an AST |
 | `resolveExpression(value, context)` | Resolve expression against a context → string |
+| `resolveCommand(command, context)` | Resolve one command slot (any `commands.*` value, or `health.command`) → the string for the shell, plus the references a provider must report: those that resolved to nothing, and text after `\|` that names no transform |
 | `isExpression(value)` | Check if a string contains `$` references |
 | `parseDotPath(path)` | Parse `"a.b.c"` → `["a", "b", "c"]` |
 | `deriveAppUrlProperties(url)` | Split a URL into the `{ authority, scheme, tls }` triple `$app.*` expressions resolve against |
@@ -187,7 +188,7 @@ inside the deployment.
 | Function | Description |
 |----------|-------------|
 | `endpointProperties(provides, host, activeCertificates?)` | The `<endpoint>.{host, port, protocol, url}` map a provider registers for a component's named `provides` entries, reading each entry's *effective* listener (D-61 rule 2) |
-| `appEndpointReferences(launch)` | Every `$app.endpoints…` reference in the file's `env:` defaults and `set_env:` values, in declaration order — so a provider can warn only about the endpoints the app actually asks for |
+| `appEndpointReferences(launch)` | Every `$app.endpoints…` reference in the file's `env:` defaults, `set_env:` values and command slots, in declaration order — so a provider can warn only about the endpoints the app actually asks for |
 | `APP_ENDPOINT_PROPERTIES` | The properties `$app.endpoints.<name>.*` addresses: the standard `$app.*` set (D-33, D-35) less `name` |
 | `UNPUBLISHED_APP_ENDPOINT` | The answer for an endpoint the provider publishes no address for (D-63 rule 4) — every property `""`, degrading as an unknown `$app.*` property does (L-4) |
 | `REFUSED_PRIMARY_ADDRESS` | The `$app.*` address of a primary whose component is refused (D-72): `UNPUBLISHED_APP_ENDPOINT` with `tls` reading `"false"`, so a literal on/off flag still receives a boolean. One object for every provider (P-5) |

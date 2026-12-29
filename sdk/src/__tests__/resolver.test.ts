@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
 	parseExpression,
+	resolveCommand,
 	resolveExpression,
 	parseDotPath,
 	isExpression,
@@ -1199,5 +1200,72 @@ describe("endpointProperties", () => {
 		// Inactive — or never told about the binding — the declared values stand.
 		expect(endpointProperties(provides, "gitea", [])["web.url"]).toBe("http://gitea:3000");
 		expect(endpointProperties(provides, "gitea")["web.protocol"]).toBe("http");
+	});
+});
+
+describe("resolveCommand (D-next)", () => {
+	const context = {
+		app: { url: "http://x" },
+		secrets: { k: "s3cret" },
+		components: { db: { url: "http://db:1" } },
+		storage: { data: { path: "/data" } },
+		resources: { postgres: { url: "postgres://p" } },
+	};
+
+	it.each([
+		["$app.url", "http://x"],
+		["${secrets.k}", "s3cret"],
+		["$components.db.url", "http://db:1"],
+		["$storage.data.path", "/data"],
+		["$postgres.url", "postgres://p"],
+		["$$HOME", "$HOME"],
+		["$${PORT:-8080}", "${PORT:-8080}"],
+		["$$$$", "$$"],
+		["$1 $? $(date)", "$1 $? $(date)"],
+		["${app.url}|wc -c", "http://x|wc -c"],
+		["$app.url | wc -c", "http://x | wc -c"],
+	])("resolves %s with nothing to report", (command, expected) => {
+		expect(resolveCommand(`echo ${command}`, context)).toEqual({
+			command: `echo ${expected}`,
+			issues: [],
+		});
+	});
+
+	it.each(["$HOME", "$secrets.a.b", "$secrets.missing", "$mysql.url", "${1}", "${#X}", "${X%.*}", "${X:?e}", "${X:=v}", "${X-v}"])(
+		"resolves %s to an empty string and reports it",
+		(reference) => {
+			expect(resolveCommand(`echo ${reference} end`, context)).toEqual({
+				command: "echo  end",
+				issues: [{ kind: "unresolved", reference }],
+			});
+		},
+	);
+
+	it("reports a reference whose fallback applies", () => {
+		expect(resolveCommand("serve ${PORT:-8080}", context)).toEqual({
+			command: "serve 8080",
+			issues: [{ kind: "unresolved", reference: "${PORT:-8080}" }],
+		});
+	});
+
+	it("does not read an enclosing resource", () => {
+		expect(resolveCommand("echo $url", { ...context, resource: { url: "leak" } })).toEqual({
+			command: "echo ",
+			issues: [{ kind: "unresolved", reference: "$url" }],
+		});
+	});
+
+	it("reports the text dropped after a reference", () => {
+		expect(resolveCommand("echo $app.url|wc -c", context)).toEqual({
+			command: "echo http://x -c",
+			issues: [{ kind: "unknown-transform", reference: "$app.url|wc", dropped: "|wc" }],
+		});
+		expect(resolveCommand("curl $app.url|| exit 1", context).issues).toEqual([
+			{ kind: "unknown-transform", reference: "$app.url||", dropped: "||" },
+		]);
+	});
+
+	it("reports nothing for a value that is known to be empty", () => {
+		expect(resolveCommand("echo $app.url", { app: { url: "" } }).issues).toEqual([]);
 	});
 });
