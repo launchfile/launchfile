@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/",
     "lint:fix": "biome check --write src/",
-    "dev": "bun run src/cli.ts"
+    "dev": "bun run src/cli.ts",
+    "check:volumes": "bun run src/check-declared-volumes.ts"
   },
   "keywords": [
     "launchfile",
@@ -45,9 +46,9 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.2",
-    "@types/bun": "^1.4.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "@biomejs/biome": "^2.6.12",
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
