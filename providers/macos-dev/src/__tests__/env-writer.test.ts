@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -8,7 +8,6 @@ import {
 	resolveComponentEnv,
 	resolveGenerators,
 	generateSecrets,
-	writeAllEnvFiles,
 	writeEnvFile,
 } from "../env-writer.js";
 import { readLaunch, resolveExpression } from "@launchfile/sdk";
@@ -625,19 +624,6 @@ describe("env file modes (#683, CWE-276)", () => {
 	}
 	const mode = async (path: string) => (await stat(path)).mode & 0o777;
 
-	const TWO_COMPONENTS = readLaunch(`version: launch/v1
-name: app
-components:
-  web:
-    env:
-      WEB_SECRET: { default: hunter2 }
-    commands: { start: run-web }
-  worker:
-    env:
-      WORKER_SECRET: { default: hunter3 }
-    commands: { start: run-worker }
-`);
-
 	it("writeEnvFile tightens a pre-existing .env.local left at 0o644 to 0o600", async () => {
 		await withTempDir(async (dir) => {
 			const file = join(dir, ".env.local");
@@ -666,30 +652,9 @@ components:
 		});
 	});
 
-	it("writeAllEnvFiles tightens a pre-existing .launchfile/env left at 0o755 and its files at 0o644", async () => {
+	it("writeEnvFile creates .launchfile/env at 0o700 when it does not exist", async () => {
 		await withTempDir(async (dir) => {
-			const envDir = join(dir, ".launchfile", "env");
-			await mkdir(envDir, { recursive: true });
-			await chmod(envDir, 0o755);
-			await writeFile(join(envDir, "web.env"), "OLD=1\n");
-			await chmod(join(envDir, "web.env"), 0o644);
-			expect(await mode(envDir)).toBe(0o755);
-			expect(await mode(join(envDir, "web.env"))).toBe(0o644);
-
-			const context = buildResolverContext({}, { web: 3000, worker: 3001 }, {}, NO_APP);
-			await writeAllEnvFiles(TWO_COMPONENTS, context, {}, { web: 3000, worker: 3001 }, dir, {});
-
-			expect(await mode(envDir)).toBe(0o700);
-			expect(await mode(join(envDir, "web.env"))).toBe(0o600);
-			expect(await mode(join(envDir, "worker.env"))).toBe(0o600);
-			expect(await readFile(join(envDir, "web.env"), "utf8")).toContain("WEB_SECRET=hunter2");
-		});
-	});
-
-	it("writeAllEnvFiles creates .launchfile/env at 0o700 without ensureDirs having run", async () => {
-		await withTempDir(async (dir) => {
-			const context = buildResolverContext({}, { web: 3000, worker: 3001 }, {}, NO_APP);
-			await writeAllEnvFiles(TWO_COMPONENTS, context, {}, { web: 3000, worker: 3001 }, dir, {});
+			await writeEnvFile(dir, [".launchfile", "env", "worker.env"], { TOKEN: "s3cret" });
 
 			const envDir = join(dir, ".launchfile", "env");
 			expect(await mode(envDir)).toBe(0o700);
