@@ -211,17 +211,36 @@ build: .
 	});
 
 	// UC-29: Health shorthand
-	it("round-trips a declared empty health path beside a command", () => {
+	it("drops an empty health path beside a command, and round-trips the rest", () => {
 		const result = readLaunch(`name: app
 runtime: node
 health:
   path: ""
   command: "true"
 `);
-		expect(result.components.default?.health).toMatchObject({ path: "", command: "true" });
-		const written = writeLaunch(result);
-		const reread = readLaunch(written);
-		expect(reread.components.default?.health).toMatchObject({ path: "", command: "true" });
+		expect(result.components.default?.health).toEqual({ command: "true" });
+		const reread = readLaunch(writeLaunch(result));
+		expect(reread.components.default?.health).toEqual({ command: "true" });
+	});
+
+	it("reads an empty health shorthand as a declared check with no path", () => {
+		const result = readLaunch('name: app\nruntime: node\nhealth: ""\n');
+		expect(result.components.default?.health).toStrictEqual({});
+		const reread = readLaunch(writeLaunch(result));
+		expect(reread.components.default?.health).toEqual({});
+	});
+
+	it("keeps an empty health shorthand as an override of the inherited check", () => {
+		const result = readLaunch(`name: app
+runtime: node
+health: /inherited
+components:
+  web:
+    health: ""
+  worker: {}
+`);
+		expect(result.components.web?.health).toEqual({});
+		expect(result.components.worker?.health).toEqual({ path: "/inherited" });
 	});
 
 	it("collapses a path-only health to the string shorthand", () => {

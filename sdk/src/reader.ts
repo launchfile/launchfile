@@ -243,9 +243,11 @@ function normalizeCommands(
 
 function normalizeHealth(health: string | Health | undefined): NormalizedHealth | undefined {
 	if (health === undefined) return undefined;
-	if (typeof health === "string") return { path: health };
+	// An empty path reads as absent (SPEC.md § Health). The block itself stays
+	// declared, so it still overrides an inherited check.
+	if (typeof health === "string") return health === "" ? {} : { path: health };
 	return {
-		path: health.path,
+		path: health.path || undefined,
 		command: health.command,
 		interval: health.interval,
 		timeout: health.timeout,
