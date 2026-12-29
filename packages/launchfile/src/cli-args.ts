@@ -8,6 +8,8 @@
  * without spawning the CLI.
  */
 
+import { stripControlInline } from "@launchfile/sdk";
+
 /** Flags that take a value in the `--flag value` form. */
 export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"name",
@@ -217,13 +219,13 @@ export function parseStoragePairs(values: readonly string[]): Record<string, str
 		const path = eq === -1 ? "" : value.slice(eq + 1);
 		if (!key || !path) {
 			throw new Error(
-				`Invalid --storage value "${value}". Expected --storage <volume>=<host-path>, ` +
+				`Invalid --storage value "${stripControlInline(value)}". Expected --storage <volume>=<host-path>, ` +
 					"or --storage <component>.<volume>=<host-path> where the volume name is ambiguous.",
 			);
 		}
 		if (pairs[key] !== undefined) {
 			throw new Error(
-				`Duplicate --storage key "${key}". Each volume takes one path; repeat the flag for different volumes.`,
+				`Duplicate --storage key "${stripControlInline(key)}". Each volume takes one path; repeat the flag for different volumes.`,
 			);
 		}
 		pairs[key] = path;

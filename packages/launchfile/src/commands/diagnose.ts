@@ -12,6 +12,7 @@ import {
 	type LaunchErrorContext,
 	type LaunchPhase,
 	sourceErrorKey,
+	stripControlInline,
 } from "@launchfile/sdk";
 import { errorsDir, readLaunchErrorRecord } from "../state/errors.js";
 import { dockerSlugFor, findDeployment, loadIndex } from "../state/index.js";
@@ -149,7 +150,7 @@ export async function handleDiagnose(
 	if (!context) {
 		io.err(
 			target
-				? `No captured launch failure for "${target}".\n`
+				? `No captured launch failure for "${stripControlInline(target)}".\n`
 				: "No captured launch failure.\n",
 		);
 		io.err("A failure is recorded the next time `launchfile up` or `dev` fails.\n");

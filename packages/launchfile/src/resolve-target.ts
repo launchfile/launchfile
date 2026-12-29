@@ -5,6 +5,7 @@
 
 import { basename, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
+import { stripControlInline } from "@launchfile/sdk";
 import {
 	loadIndex,
 	findDeployment,
@@ -51,14 +52,14 @@ export function resolveUpTarget(target: string | undefined): UpTarget {
 	if (target.includes("/") || target.includes(".") || existsSync(resolve(target))) {
 		const resolved = resolve(target);
 		if (!existsSync(resolved)) {
-			console.error(`No such file or directory: ${target}`);
+			console.error(`No such file or directory: ${stripControlInline(target)}`);
 			process.exit(1);
 		}
 		if (statSync(resolved).isDirectory()) {
 			return { type: "local", value: resolved, dir: resolved };
 		}
 		if (basename(resolved) !== "Launchfile") {
-			console.error(`Not a directory or a file named Launchfile: ${target}`);
+			console.error(`Not a directory or a file named Launchfile: ${stripControlInline(target)}`);
 			process.exit(1);
 		}
 		return { type: "local", value: resolved, dir: resolve(resolved, "..") };
@@ -69,7 +70,7 @@ export function resolveUpTarget(target: string | undefined): UpTarget {
 		return { type: "catalog", value: target };
 	}
 
-	console.error(`Cannot resolve "${target}".`);
+	console.error(`Cannot resolve "${stripControlInline(target)}".`);
 	console.error("Expected a catalog slug (e.g., ghost), a file path, or a URL.");
 	process.exit(1);
 }
@@ -115,7 +116,7 @@ export async function resolveDeploymentTarget(
 		const found = findBySource(index, resolved);
 		if (found) return found;
 
-		console.error(`No deployment found for "${target}".`);
+		console.error(`No deployment found for "${stripControlInline(target)}".`);
 		console.error("Run `launchfile list` to see active deployments.");
 		process.exit(1);
 	}
@@ -132,14 +133,18 @@ function exitAmbiguous(
 	query: string,
 	matches: ResolvedDeployment[],
 ): never {
-	console.error(`Multiple deployments match "${query}":`);
+	// The query is argv or the cwd, and every row field is read back from the
+	// deployment index, so each is escaped to keep one match per stderr line.
+	console.error(`Multiple deployments match "${stripControlInline(query)}":`);
 	for (const m of matches) {
 		const src = m.entry.sourceType === "local"
 			? m.entry.source.replace(process.env.HOME ?? "", "~")
 			: entrySource(m.entry);
-		const name = m.entry.name ? `(--name ${m.entry.name})` : "(unnamed)";
-		const port = m.entry.port ? `:${m.entry.port}` : "";
-		console.error(`  ${m.id}  ${name}  ${src}  ${port}`);
+		const name = m.entry.name ? `(--name ${stripControlInline(m.entry.name)})` : "(unnamed)";
+		const port = m.entry.port ? `:${stripControlInline(String(m.entry.port))}` : "";
+		console.error(
+			`  ${stripControlInline(m.id)}  ${name}  ${stripControlInline(src)}  ${port}`,
+		);
 	}
 	console.error("\nSpecify a deployment ID or instance name.");
 	process.exit(1);

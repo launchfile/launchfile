@@ -28,6 +28,7 @@ import {
 	type NormalizedLaunch,
 	readLaunch,
 	sourceErrorKey,
+	stripControlInline,
 } from "@launchfile/sdk";
 import { resolveDeploymentTarget } from "../resolve-target.js";
 import { writeLaunchErrorRecord } from "../state/errors.js";
@@ -108,11 +109,12 @@ export async function handleBootstrap(
 			content = await readFile(launchfilePath, "utf-8");
 		} catch (err) {
 			console.error(
-				`Error: could not read Launchfile at ${launchfilePath}. ` +
+				`Error: could not read Launchfile at ${stripControlInline(launchfilePath)}. ` +
 				`Run \`launchfile bootstrap\` from the directory containing the Launchfile, ` +
 				`or specify the deployment target explicitly.`,
 			);
-			console.error(`  Underlying error: ${(err as Error).message}`);
+			// Node's one-line fs message repeats the path, which comes from saved state.
+			console.error(`  Underlying error: ${stripControlInline((err as Error).message)}`);
 			process.exit(1);
 		}
 
@@ -149,7 +151,11 @@ export async function handleBootstrap(
 				// Redaction runs in this process, against the macos provider's live
 				// registry — hence the provider's own error builder rather than the
 				// docker one a few lines up (#44).
-				const content = await readFile(join(projectDir, "Launchfile"), "utf-8");
+				const content = await readFile(join(projectDir, "Launchfile"), "utf-8").catch(
+					(err: Error) => {
+						throw new Error(stripControlInline(err.message), { cause: err });
+					},
+				);
 				const launch = readLaunch(content);
 				const macos = await importMacos();
 				const error = macos.macosLaunchError({
@@ -176,7 +182,7 @@ export async function handleBootstrap(
 		}
 	}
 
-	console.error(`Unsupported provider: ${deployment.entry.provider}`);
+	console.error(`Unsupported provider: ${stripControlInline(deployment.entry.provider)}`);
 	process.exit(1);
 }
 

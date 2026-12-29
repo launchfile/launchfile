@@ -33,7 +33,7 @@ import {
 } from "../commands/up.js";
 import { handleDiagnose } from "../commands/diagnose.js";
 import { resolveDeploymentTarget } from "../resolve-target.js";
-import { dockerSlugFor, loadIndex } from "../state/index.js";
+import { dockerSlugFor, loadIndex, saveIndex } from "../state/index.js";
 import { readLaunchErrorRecord } from "../state/errors.js";
 import type { DeploymentIndex } from "../state/types.js";
 
@@ -549,5 +549,67 @@ describe("the macOS branch's failure records", () => {
 
 		const kept = await readLaunchErrorRecord(sourceErrorKey(projectDir), recordDir);
 		expect(kept?.message).toBe("first checkout failed");
+	});
+});
+
+describe("up prints a saved deployment id escaped (#695)", () => {
+	const HOSTILE_ID = "evil\n\x1b[2J✓ deployed";
+
+	/** An index row for this project, keyed by an id nothing in the CLI wrote. */
+	async function seedHostileId(provider: "docker" | "macos"): Promise<void> {
+		await saveIndex(
+			{
+				version: 1,
+				deployments: {
+					[HOSTILE_ID]: {
+						appName: "gov23",
+						provider,
+						source: projectDir,
+						sourceType: "local",
+						name: null,
+						port: null,
+						status: "up",
+						createdAt: "2026-10-05T00:00:00.000Z",
+						updatedAt: "2026-10-05T00:00:00.000Z",
+					},
+				},
+			},
+			indexDir,
+		);
+	}
+
+	function recordedLine(): string {
+		const line = output.find((text) => text.includes("is recorded as"));
+		expect(line).toBeDefined();
+		return line ?? "";
+	}
+
+	it("on the docker failure path", async () => {
+		await seedHostileId("docker");
+		await expect(
+			handleUp(projectDir, { docker: true }, deps(() => Promise.reject(launchError("run")))),
+		).rejects.toThrow("it broke");
+
+		const line = recordedLine();
+		expect(line).toBe(
+			"  Deployment evil\\n✓ deployed is recorded as unknown — `launchfile down` removes it.",
+		);
+		expect(line).not.toContain("\x1b");
+	});
+
+	it("on the macOS health-gate path", async () => {
+		await seedHostileId("macos");
+		const fake = {
+			launchUp: () => Promise.reject(launchError("health", "not healthy")),
+		} as unknown as typeof import("@launchfile/macos-dev");
+		await expect(
+			handleUp(projectDir, { native: true }, { importMacos: async () => fake, indexDir, recordDir }),
+		).rejects.toThrow("not healthy");
+
+		const line = recordedLine();
+		expect(line).toBe(
+			"  Deployment evil\\n✓ deployed is recorded as unhealthy — `launchfile down` stops it.",
+		);
+		expect(line).not.toContain("\x1b");
 	});
 });

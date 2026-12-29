@@ -5,9 +5,17 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
 	BOOLEAN_FLAGS,
 	flagPresent,
@@ -749,4 +757,236 @@ describe("launchfile with a single-dash token (built CLI, #529)", () => {
 		expect(stderr).not.toContain("no such flag");
 		expect(stdout).toContain("Usage:");
 	});
+});
+
+describe("launchfile escapes argv and saved state in every stderr echo (built CLI, #695)", () => {
+	const CLI = join(resolve(import.meta.dirname, "..", ".."), "dist", "cli.js");
+	const MACOS_DIST = resolve(
+		import.meta.dirname, "..", "..", "..", "..", "providers", "macos-dev", "dist", "index.js",
+	);
+	const HOSTILE = ["foo\nX", "\x1b[2J"] as const;
+	const root = mkdtempSync(join(tmpdir(), "lf-695-"));
+	afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+	/** A HOME with a deployment index in it, so state-file echoes are reachable. */
+	function homeWith(deployments: Record<string, Record<string, unknown>>): string {
+		const home = mkdtempSync(join(root, "home-"));
+		const dir = join(home, ".launchfile", "deployments");
+		mkdirSync(dir, { recursive: true });
+		const entries = Object.fromEntries(
+			Object.entries(deployments).map(([id, entry]) => [
+				id,
+				{
+					appName: "app",
+					provider: "docker",
+					source: "/srv/app",
+					sourceType: "local",
+					name: null,
+					port: null,
+					status: "up",
+					createdAt: "2026-10-05T00:00:00.000Z",
+					updatedAt: "2026-10-05T00:00:00.000Z",
+					...entry,
+				},
+			]),
+		);
+		writeFileSync(join(dir, "index.json"), JSON.stringify({ version: 1, deployments: entries }));
+		return home;
+	}
+
+	/** Run with an isolated HOME; return the non-empty stderr lines. */
+	function stderrLines(cliArgs: string[], home: string): { lines: string[]; exitCode: number } {
+		try {
+			execFileSync("node", [CLI, ...cliArgs], {
+				encoding: "utf-8",
+				stdio: ["ignore", "pipe", "pipe"],
+				env: { ...process.env, HOME: home },
+			});
+			return { lines: [], exitCode: 0 };
+		} catch (err) {
+			const e = err as { stderr?: string; status?: number };
+			return {
+				lines: (e.stderr ?? "").split("\n").filter((line) => line !== ""),
+				exitCode: e.status ?? 1,
+			};
+		}
+	}
+
+	interface Site {
+		site: string;
+		/** argv and HOME for one hostile value. */
+		run: (bad: string) => { argv: string[]; home: string };
+		/** The stderr line that carries the echo. */
+		echo: (shown: string) => string;
+		/** Every stderr line the refusal prints. */
+		lineCount: number;
+		/** The site is reachable only on this host. */
+		skip?: boolean;
+	}
+
+	const empty = (): string => homeWith({});
+
+	/** A file with the hostile text in its name, holding no valid Launchfile. */
+	function fileNamed(bad: string): string {
+		const path = join(root, `file-${bad}`);
+		writeFileSync(path, "name: 1\n");
+		return path;
+	}
+
+	/** A one-component app the `--components` selector can be checked against. */
+	const app = join(root, "app");
+	mkdirSync(app);
+	writeFileSync(join(app, "Launchfile"), "version: launch/v1\nname: app\nimage: alpine:3.20\n");
+
+	const sites: Site[] = [
+		{
+			site: "resolve-target.ts: up target",
+			run: (bad) => ({ argv: ["up", bad], home: empty() }),
+			echo: (s) => `Cannot resolve "${s}".`,
+			lineCount: 2,
+		},
+		{
+			site: "resolve-target.ts: down/status target",
+			run: (bad) => ({ argv: ["status", bad], home: empty() }),
+			echo: (s) => `No deployment found for "${s}".`,
+			lineCount: 2,
+		},
+		{
+			site: "resolve-target.ts: ambiguous query and --name",
+			run: (bad) => ({
+				argv: ["status", bad],
+				home: homeWith({ a1: { name: bad }, b2: { name: bad } }),
+			}),
+			echo: (s) => `Multiple deployments match "${s}":`,
+			lineCount: 4,
+		},
+		{
+			site: "resolve-target.ts: ambiguous rows from the index",
+			run: (bad) => ({
+				argv: ["status", "dup"],
+				home: homeWith({ [`id-${bad}`]: { appName: "dup", source: `/srv/${bad}` }, b2: { appName: "dup" } }),
+			}),
+			echo: (s) => `  id-${s}  (unnamed)  /srv/${s}  `,
+			lineCount: 4,
+		},
+		{
+			site: "diagnose.ts: target",
+			run: (bad) => ({ argv: ["diagnose", bad], home: empty() }),
+			echo: (s) => `No captured launch failure for "${s}".`,
+			lineCount: 2,
+		},
+		{
+			site: "cli-args.ts: --storage value",
+			run: (bad) => ({ argv: ["up", "--storage", bad], home: empty() }),
+			echo: (s) => `Error: Invalid --storage value "${s}". Expected --storage <volume>=<host-path>, or --storage <component>.<volume>=<host-path> where the volume name is ambiguous.`,
+			lineCount: 1,
+		},
+		{
+			site: "cli-args.ts: duplicate --storage key",
+			run: (bad) => ({ argv: ["up", "--storage", `${bad}=/a`, "--storage", `${bad}=/b`], home: empty() }),
+			echo: (s) => `Error: Duplicate --storage key "${s}". Each volume takes one path; repeat the flag for different volumes.`,
+			lineCount: 1,
+		},
+		{
+			site: "bootstrap.ts: provider from the index",
+			run: (bad) => ({ argv: ["bootstrap", "a1"], home: homeWith({ a1: { provider: bad } }) }),
+			echo: (s) => `Unsupported provider: ${s}`,
+			lineCount: 1,
+		},
+		{
+			site: "bootstrap.ts: Launchfile path and fs error from the index",
+			run: (bad) => ({
+				argv: ["bootstrap", "a1"],
+				home: homeWith({ a1: { slug: "gov695", source: `/nonexistent/${bad}` } }),
+			}),
+			echo: (s) => `  Underlying error: ENOENT: no such file or directory, open '/nonexistent/${s}/Launchfile'`,
+			lineCount: 2,
+		},
+		{
+			site: "resolve-target.ts: up path that does not exist",
+			run: (bad) => ({ argv: ["up", `/nonexistent/${bad}`], home: empty() }),
+			echo: (s) => `No such file or directory: /nonexistent/${s}`,
+			lineCount: 1,
+		},
+		{
+			site: "resolve-target.ts: up path that is not a Launchfile",
+			run: (bad) => ({ argv: ["up", fileNamed(bad)], home: empty() }),
+			echo: (s) => `Not a directory or a file named Launchfile: ${root}/file-${s}`,
+			lineCount: 1,
+		},
+		{
+			site: "up.ts: URL target on the native provider",
+			run: (bad) => ({ argv: ["up", `https://x.example.com/${bad}`, "--native"], home: empty() }),
+			echo: (s) => `The native provider launches a directory; "https://x.example.com/${s}" is a URL.`,
+			lineCount: 2,
+		},
+		{
+			site: "sdk commands.ts: validate path",
+			run: (bad) => ({ argv: ["validate", `/nonexistent/${bad}`, "--no-color"], home: empty() }),
+			echo: (s) => `error: File not found: /nonexistent/${s}`,
+			lineCount: 1,
+		},
+		{
+			site: "sdk commands.ts: --schema-path",
+			run: (bad) => ({ argv: ["schema", "--schema-path", `/nonexistent/${bad}`, "--no-color"], home: empty() }),
+			echo: (s) => `error: File not found: /nonexistent/${s}`,
+			lineCount: 1,
+		},
+		{
+			site: "sdk commands.ts: validate failure",
+			run: (bad) => ({ argv: ["validate", fileNamed(bad), "--no-color"], home: empty() }),
+			echo: (s) => `✗ Validation failed: ${root}/file-${s}`,
+			lineCount: 2,
+		},
+		{
+			site: "sdk commands.ts: inspect failure",
+			run: (bad) => ({ argv: ["inspect", fileNamed(bad), "--no-color"], home: empty() }),
+			echo: (s) => `error: Failed to parse ${root}/file-${s}`,
+			lineCount: 2,
+		},
+		{
+			site: "docker provider.ts: down with a slug from the index",
+			run: (bad) => ({ argv: ["down", "d1"], home: homeWith({ d1: { slug: bad } }) }),
+			echo: (s) => `No state found for "${s}".`,
+			lineCount: 1,
+		},
+		{
+			site: "docker provider.ts: logs with an app name from the index",
+			run: (bad) => ({ argv: ["logs", "d1"], home: homeWith({ d1: { appName: bad } }) }),
+			echo: (s) => `No state found for "${s}".`,
+			lineCount: 1,
+		},
+		{
+			site: "docker provider.ts: --components",
+			run: (bad) => ({ argv: ["up", "--dry-run", "--docker", "--components", bad, app], home: empty() }),
+			echo: (s) => `  - "${s}" matches no component. Available: default`,
+			lineCount: 2,
+		},
+		{
+			site: "macos-dev provider.ts: --components",
+			run: (bad) => ({ argv: ["up", "--dry-run", "--native", "--components", bad, app], home: empty() }),
+			echo: (s) => `  - "${s}" matches no component. Available: default`,
+			lineCount: 2,
+			// The macOS provider refuses to run without Homebrew before it reads
+			// the selector, and the CLI loads its built `dist/`.
+			skip: process.platform !== "darwin" || !existsSync(MACOS_DIST),
+		},
+	];
+
+	const escaped: Record<(typeof HOSTILE)[number], string> = { "foo\nX": "foo\\nX", "\x1b[2J": "" };
+
+	for (const { site, run, echo, lineCount, skip } of sites) {
+		it.skipIf(skip ?? false).each(HOSTILE.map((bad) => [JSON.stringify(bad), bad] as const))(
+			`${site}: %s prints escaped, one line per message`,
+			(_label, bad) => {
+				const { argv, home } = run(bad);
+				const { lines, exitCode } = stderrLines(argv, home);
+				expect(exitCode).toBe(1);
+				expect(lines, JSON.stringify(lines)).toHaveLength(lineCount);
+				expect(lines).toContain(echo(escaped[bad]));
+				expect(lines.join("\n")).not.toContain("\x1b");
+				if (bad.includes("\n")) expect(lines.join("\n")).toContain("\\n");
+			},
+		);
+	}
 });

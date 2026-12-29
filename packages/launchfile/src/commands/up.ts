@@ -18,6 +18,7 @@ import {
 	type LaunchPhase,
 	MissingOperatorStoragePathError,
 	sourceErrorKey,
+	stripControlInline,
 	UnboundOperatorStorageError,
 } from "@launchfile/sdk";
 import { detectProvider } from "../detect-provider.js";
@@ -170,11 +171,12 @@ export async function handleUp(
 	// It runs before the index is read, so a refused command writes no row.
 	if (provider === "macos" && upTarget.dir === undefined) {
 		const kind = upTarget.type === "url" ? "a URL" : "a catalog slug";
+		const shown = stripControlInline(upTarget.value);
 		console.error(
-			`The native provider launches a directory; "${upTarget.value}" is ${kind}.`,
+			`The native provider launches a directory; "${shown}" is ${kind}.`,
 		);
 		console.error(
-			`Use the Docker provider (launchfile up ${upTarget.value} --docker), or run --native from the app's own directory.`,
+			`Use the Docker provider (launchfile up ${shown} --docker), or run --native from the app's own directory.`,
 		);
 		process.exit(1);
 	}
@@ -273,7 +275,7 @@ export async function handleUp(
 						status,
 					});
 					console.error(
-						`  Deployment ${deployId} is recorded as ${status} — \`launchfile down\` removes it.`,
+						`  Deployment ${stripControlInline(deployId)} is recorded as ${status} — \`launchfile down\` removes it.`,
 					);
 				}
 			}
@@ -370,7 +372,7 @@ export async function handleUp(
 						status,
 					});
 					console.error(
-						`  Deployment ${deployId} is recorded as ${status} — \`launchfile down\` stops it.`,
+						`  Deployment ${stripControlInline(deployId)} is recorded as ${status} — \`launchfile down\` stops it.`,
 					);
 				}
 			}
