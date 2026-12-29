@@ -24,6 +24,7 @@ import type {
 	NormalizedEnvVar,
 	Build,
 	Health,
+	Host,
 	Requirement,
 	Support,
 	HostCapability,
@@ -137,8 +138,8 @@ function normalizeComponent(component: Component, defaults?: Launch): Normalized
 		restart: component.restart ?? defaults?.restart,
 		schedule: component.schedule ?? defaults?.schedule,
 		singleton: component.singleton ?? defaults?.singleton,
-		platform: component.platform ?? defaults?.platform,
-		host: component.host ?? defaults?.host,
+		platform: normalizePlatform(component.platform ?? defaults?.platform),
+		host: normalizeHost(component.host ?? defaults?.host),
 	};
 }
 
@@ -151,8 +152,8 @@ function normalizeBuild(build: string | Build | undefined): NormalizedBuild | un
 		context: build.context,
 		dockerfile: build.dockerfile,
 		target: build.target,
-		args: build.args,
-		secrets: build.secrets,
+		args: build.args && { ...build.args },
+		secrets: build.secrets && [...build.secrets],
 	};
 }
 
@@ -174,6 +175,23 @@ function normalizeStorage(
 	return Object.fromEntries(Object.entries(storage).map(([k, v]) => [k, { ...v }]));
 }
 
+function normalizePlatform(
+	platform: string | string[] | undefined,
+): string | string[] | undefined {
+	return Array.isArray(platform) ? [...platform] : platform;
+}
+
+function normalizeHost(host: Host | undefined): Host | undefined {
+	return host && { ...host };
+}
+
+/**
+ * Builds a new array and entry objects so components that inherit the
+ * top-level `requires` or `supports` do not share them. This is a shallow
+ * copy: nested values (`config`, `uses`, `set_env`, and the `host` of a
+ * host-capability entry) stay shared across inheriting components. Do not
+ * mutate them in place.
+ */
 function normalizeRequirements(
 	reqs: Array<string | Requirement | Support | HostCapability> | undefined,
 ): NormalizedRequirement[] | undefined {
@@ -221,6 +239,11 @@ function normalizeEnv(
 	return result;
 }
 
+/**
+ * Builds a new map and entry objects so components that inherit the top-level
+ * `commands` do not share them. This is a shallow copy: the nested `capture`
+ * stays shared across inheriting components. Do not mutate it in place.
+ */
 function normalizeCommands(
 	commands: Commands | undefined,
 ): Record<string, NormalizedCommand> | undefined {
