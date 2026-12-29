@@ -437,7 +437,7 @@ export async function dockerUp(source: string, opts: DockerUpOpts = {}): Promise
 				console.error(`  - "${stripControlInline(r)}" is a backing resource, not a component; select the component that requires it.`);
 			}
 			for (const u of selection.unknown) {
-				console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${componentNames.join(", ")}`);
+				console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${componentNames.map(stripControlInline).join(", ")}`);
 			}
 			process.exit(1);
 		}

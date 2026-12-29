@@ -567,7 +567,7 @@ async function runLaunchUp(projectDir: string, opts: LaunchUpOpts): Promise<void
 			console.error(`  - "${stripControlInline(r)}" is a backing resource, not a component; select the component that requires it.`);
 		}
 		for (const u of selection.unknown) {
-			console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${allComponentNames.join(", ")}`);
+			console.error(`  - "${stripControlInline(u)}" matches no component. Available: ${allComponentNames.map(stripControlInline).join(", ")}`);
 		}
 		process.exit(1);
 	}
