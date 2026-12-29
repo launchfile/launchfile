@@ -144,11 +144,14 @@ jobs:
       - name: Verify dist/cli.js exists
         run: test -f packages/launchfile/dist/cli.js || (echo "dist/cli.js missing!" && exit 1)
 
-  # The catalog's own gate, in two halves that share one checkout.
+  # The catalog's own gate, plus the spec examples' schema check, sharing one
+  # checkout.
   #
   # `catalog/test` is a Vitest suite for the Launchfile → compose harness, and
   # `validate-catalog` is static analysis of every catalog Launchfile — schema
-  # plus the image-reference policy in catalog/CONTRIBUTING.md. Neither pulls an
+  # plus the image-reference policy in catalog/CONTRIBUTING.md.
+  # `validate-examples` checks spec/examples/** against the published JSON
+  # Schema, with the compiler `validate-catalog` uses. None of them pulls an
   # image or starts a container; the docker-compose runs stay local.
   #
   # No `needs:` edge. Jobs share no filesystem, so `needs:` would reuse nothing
@@ -186,6 +189,8 @@ jobs:
           # push. Read through env, not interpolated into the script body.
           CATALOG_DIFF_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: cd catalog/test && bun run validate-catalog
+      - name: Validate spec examples against the published schema
+        run: cd catalog/test && bun run validate-examples
 
   websites:
     name: "Website (${{ matrix.site }})"
