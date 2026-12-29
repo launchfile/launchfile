@@ -1018,6 +1018,16 @@ The components branch already had no fallback ([D-66](#d-66-named-endpoint-prope
 
 ---
 
+### D-next: length caps are part of the format, and the published schema states them
+
+**Decision**: The maximum lengths the reference SDK enforces are format rules, not a limit of one implementation. The published JSON Schema (`schema/launchfile.schema.json`) states each one as `maxLength`, and the 64-entry limit on `keywords` as `maxItems`. A value one character over a cap is invalid in both. Length is counted in Unicode code points, which is what JSON Schema's `maxLength` counts, so an emoji such as 🚀 is one character. A field that carries no cap in either artifact stays uncapped. A cap is added or changed in both in the same change.
+
+**Rejected**: *Letting the SDK be stricter than the published schema and documenting it* — a tool that validates against the schema alone would then call a file valid that the reference parser refuses, and the format would have two answers to "is this file valid" ([P-9](#p-9-unambiguous-by-convention)). *Removing the caps from the SDK* — they bound untrusted input, and the cap on a capture's `pattern` limits how much work a hostile regular expression can cause.
+
+**Why**: 39 capped strings and the `keywords` list limit had no counterpart in the published schema ([#439](https://github.com/launchfile/launchfile/issues/439)); only the two halves of a named `uses` entry ([D-65](#d-65-uses--a-requirement-declares-which-features-of-the-resource-the-app-uses)) did. The motivation is agreement between two published artifacts, not user demand: every catalog Launchfile still validates. No file the SDK accepts becomes invalid, and no field changes meaning ([P-13](#p-13-additive-extensibility)); an editor or tool that reads only the schema now reports what the parser would have refused. A test compares every cap in the two artifacts, so one cannot change alone.
+
+---
+
 ## 4. Known Limitations
 
 Each limitation includes the problem, current stance, and future considerations.

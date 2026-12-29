@@ -8,40 +8,48 @@
   "properties": {
     "version": {
       "type": "string",
+      "maxLength": 64,
       "description": "Spec version (e.g., 'launch/v1')",
       "examples": ["launch/v1"]
     },
     "generator": {
       "type": "string",
+      "maxLength": 256,
       "description": "Tool that generated this file (e.g., 'my-tool/0.1.0')"
     },
     "name": {
       "type": "string",
+      "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]*$",
       "description": "App name (lowercase kebab-case, used as subdomain)"
     },
     "description": {
       "type": "string",
+      "maxLength": 4096,
       "description": "Brief description of the app"
     },
     "repository": {
       "type": "string",
+      "maxLength": 1024,
       "format": "uri",
       "description": "Canonical source origin URL (e.g. GitHub repository). On a git-hosted URL, a '#' fragment names the baseline ref (branch, tag, or commit SHA)"
     },
     "website": {
       "type": "string",
+      "maxLength": 1024,
       "format": "uri",
       "description": "Project homepage URL"
     },
     "logo": {
       "type": "string",
+      "maxLength": 1024,
       "format": "uri",
       "description": "Logo image URL"
     },
     "keywords": {
       "type": "array",
-      "items": { "type": "string" },
+      "maxItems": 64,
+      "items": { "type": "string", "maxLength": 128 },
       "description": "Discovery tags for catalog listings"
     },
     "secrets": {
@@ -52,11 +60,13 @@
     "runtime": { "$ref": "#/$defs/runtime" },
     "image": {
       "type": "string",
+      "maxLength": 1024,
       "description": "Pre-built OCI image (alternative to build)"
     },
     "build": { "$ref": "#/$defs/buildOrString" },
     "source": {
       "type": "string",
+      "maxLength": 1024,
       "description": "Working directory for source-mode commands (install/dev). Defaults to build.context, then the repo root (D-38)."
     },
     "provides": {
@@ -135,7 +145,7 @@
       "required": ["generator"],
       "properties": {
         "generator": { "$ref": "#/$defs/generator" },
-        "description": { "type": "string" }
+        "description": { "type": "string", "maxLength": 1024 }
       },
       "additionalProperties": false
     },
@@ -145,6 +155,7 @@
       "properties": {
         "name": {
           "type": "string",
+          "maxLength": 63,
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "Endpoint name for cross-component referencing"
         },
@@ -173,6 +184,7 @@
           "oneOf": [
             {
               "type": "string",
+              "maxLength": 63,
               "pattern": "^[a-z][a-z0-9-]*$"
             },
             {
@@ -181,6 +193,7 @@
               "properties": {
                 "certificate": {
                   "type": "string",
+                  "maxLength": 63,
                   "pattern": "^[a-z][a-z0-9-]*$",
                   "description": "Name of the `supports:` entry of type `certificate` this listener binds"
                 }
@@ -216,20 +229,24 @@
       "properties": {
         "name": {
           "type": "string",
+          "maxLength": 63,
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "Resource name for referencing (defaults to type)"
         },
         "type": {
           "type": "string",
+          "maxLength": 256,
           "description": "Resource type (e.g., 'postgres', 'redis')"
         },
         "endpoint": {
           "type": "string",
+          "maxLength": 63,
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "The `provides` entry this resource fronts, by its `name` (D-6). Required on a `type: https-origin` entry, meaningless on any other type."
         },
         "version": {
           "type": "string",
+          "maxLength": 256,
           "description": "Version constraint (e.g., '>=15')"
         },
         "config": {
@@ -243,7 +260,7 @@
           "uniqueItems": true,
           "items": {
             "oneOf": [
-              { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+              { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9-]*$" },
               {
                 "type": "object",
                 "description": "One named occurrence of a repeatable use: { <token>: <name> }",
@@ -306,10 +323,12 @@
         },
         "description": {
           "type": "string",
+          "maxLength": 1024,
           "description": "Human description (supports markdown)"
         },
         "label": {
           "type": "string",
+          "maxLength": 256,
           "description": "Short label for CLI prompts"
         },
         "required": {
@@ -318,6 +337,7 @@
         },
         "example": {
           "type": "string",
+          "maxLength": 256,
           "description": "Example value showing expected format"
         },
         "generator": { "$ref": "#/$defs/generator" },
@@ -339,9 +359,9 @@
     "build": {
       "type": "object",
       "properties": {
-        "context": { "type": "string", "description": "Build context directory" },
-        "dockerfile": { "type": "string", "description": "Path to Dockerfile" },
-        "target": { "type": "string", "description": "Multi-stage build target" },
+        "context": { "type": "string", "maxLength": 1024, "description": "Build context directory" },
+        "dockerfile": { "type": "string", "maxLength": 1024, "description": "Path to Dockerfile" },
+        "target": { "type": "string", "maxLength": 256, "description": "Multi-stage build target" },
         "args": {
           "type": "object",
           "additionalProperties": { "type": "string" }
@@ -363,12 +383,12 @@
     "health": {
       "type": "object",
       "properties": {
-        "path": { "type": "string", "description": "HTTP path to check" },
-        "command": { "type": "string", "description": "Shell command run as the check; exit status 0 means healthy. May probe an HTTP endpoint when a path check cannot run for the app. If both path and command are present, path takes precedence." },
-        "interval": { "type": "string", "description": "Check interval — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '30s'. No spaces, no compound values like '1m30s' (D-48)." },
-        "timeout": { "type": "string", "description": "Timeout per check — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '5s'. No spaces, no compound values like '1m30s' (D-48)." },
+        "path": { "type": "string", "maxLength": 1024, "description": "HTTP path to check" },
+        "command": { "type": "string", "maxLength": 10240, "description": "Shell command run as the check; exit status 0 means healthy. May probe an HTTP endpoint when a path check cannot run for the app. If both path and command are present, path takes precedence." },
+        "interval": { "type": "string", "maxLength": 64, "description": "Check interval — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '30s'. No spaces, no compound values like '1m30s' (D-48)." },
+        "timeout": { "type": "string", "maxLength": 64, "description": "Timeout per check — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '5s'. No spaces, no compound values like '1m30s' (D-48)." },
         "retries": { "type": "integer", "minimum": 1, "description": "Failures before unhealthy" },
-        "start_period": { "type": "string", "description": "Grace period before failures count — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '30s'. No spaces, no compound values like '1m30s' (D-48)." }
+        "start_period": { "type": "string", "maxLength": 64, "description": "Grace period before failures count — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '30s'. No spaces, no compound values like '1m30s' (D-48)." }
       },
       "additionalProperties": false
     },
@@ -382,8 +402,8 @@
       "type": "object",
       "required": ["command"],
       "properties": {
-        "command": { "type": "string" },
-        "timeout": { "type": "string", "description": "Command timeout — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '5m'. No spaces, no compound values like '1m30s' (D-48)." },
+        "command": { "type": "string", "maxLength": 10240 },
+        "timeout": { "type": "string", "maxLength": 64, "description": "Command timeout — a duration: an integer immediately followed by one unit ms|s|m|h, e.g. '5m'. No spaces, no compound values like '1m30s' (D-48)." },
         "capture": {
           "type": "object",
           "description": "Named captures extracted from this command's stdout via regex (D-34). Supersedes the top-level outputs: placement from D-23.",
@@ -394,7 +414,7 @@
     },
     "commandOrString": {
       "oneOf": [
-        { "type": "string" },
+        { "type": "string", "maxLength": 10240 },
         { "$ref": "#/$defs/commandDetail" }
       ]
     },
@@ -421,8 +441,8 @@
       "type": "object",
       "required": ["pattern"],
       "properties": {
-        "pattern": { "type": "string", "description": "Regex with one capture group, matched against release command stdout" },
-        "description": { "type": "string", "description": "Human-readable description of this output" },
+        "pattern": { "type": "string", "maxLength": 1024, "description": "Regex with one capture group, matched against release command stdout" },
+        "description": { "type": "string", "maxLength": 1024, "description": "Human-readable description of this output" },
         "sensitive": { "type": "boolean", "default": false, "description": "If true, value is masked in API/UI unless explicitly revealed" }
       },
       "additionalProperties": false
@@ -431,8 +451,8 @@
       "type": "object",
       "required": ["path"],
       "properties": {
-        "path": { "type": "string", "description": "Mount path inside the container" },
-        "size": { "type": "string", "description": "Minimum size hint (e.g. '512MB', '10GB')" },
+        "path": { "type": "string", "maxLength": 1024, "description": "Mount path inside the container" },
+        "size": { "type": "string", "maxLength": 256, "description": "Minimum size hint (e.g. '512MB', '10GB')" },
         "persistent": { "type": "boolean", "description": "Data survives restarts", "default": true },
         "content": { "enum": ["operator"], "description": "Who supplies the volume's content. 'operator': the operator supplies it — the provider binds it at path or refuses the component, and never initializes it empty (D-50)" }
       },
@@ -460,10 +480,11 @@
       "type": "object",
       "properties": {
         "runtime": { "$ref": "#/$defs/runtime" },
-        "image": { "type": "string" },
+        "image": { "type": "string", "maxLength": 1024 },
         "build": { "$ref": "#/$defs/buildOrString" },
         "source": {
           "type": "string",
+          "maxLength": 1024,
           "description": "Working directory for source-mode commands (install/dev). Defaults to build.context, then the repo root (D-38)."
         },
         "provides": {
