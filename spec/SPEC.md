@@ -668,6 +668,24 @@ This is stated because it was ambiguous and the reference providers diverged on 
 
 A provider that cannot offer a shell MUST report the command as unhonored (§10.8) rather than attempt a best-effort split.
 
+**`$` belongs to the Launchfile first** ([D-next](DESIGN.md#d-next-command-strings-are-expression-sites-and--writes-a-shell-variable)). Every `commands.*` value, in string or object form, and `health.command` is an expression site: the provider resolves its references (see [Expression Syntax](#expression-syntax)) and hands the shell the resolved string. A variable the *shell* should expand is written with the `$$` escape:
+
+| You write | The shell receives | Meaning |
+|---|---|---|
+| `cli --url $app.url` | `cli --url https://my.app` | a Launchfile reference; every namespace and resource property resolves |
+| `$$HOME`, `$${PORT:-8080}` | `$HOME`, `${PORT:-8080}` | a shell variable, and the shell's own default |
+| `$$$$` | `$$` | the shell's process ID |
+| `$1`, `$?`, `$(date)` | unchanged | not references: no letter or `{` follows the `$` |
+| `$HOME` | an empty string | a reference that names nothing: a command has no enclosing resource, so a single-segment `$NAME` never resolves |
+| `${PORT:-8080}` | `8080` | the Launchfile's fallback; the process environment is never read |
+| `${1}`, `${#X}`, `${X%.*}`, `${X:?e}`, `${X-v}` | an empty string | every braced form is a reference; write `$${…}` for the shell's |
+
+A `|` directly after a reference starts a [transform](DESIGN.md#d-32-pipe-transforms-for-encoding-refbase64). To pipe a value into a program, brace the reference or add a space: `echo ${app.url}|wc -c` or `echo $app.url | wc -c`.
+
+A provider MUST report a reference that resolves to nothing, and text after `|` that names no transform (`PROVIDERS.md` §10 item 8). `validate` warns on both.
+
+Substitution is textual and ignores shell quoting: a value that contains `'` or `$(` becomes shell source. Wire a secret through `set_env` or `env` and read it as `"$$NAME"` rather than writing `$secrets.<name>` into the command.
+
 ### Durations
 
 Every duration in a Launchfile uses one grammar:
@@ -710,7 +728,7 @@ components:
     image: ghcr.io/acme/api:1.4         # artifact run (ENTRYPOINT = compiled binary)
     commands:
       install: "bun install"            # source prepare
-      dev: "bun src/index.ts --port $PORT"   # source run
+      dev: "bun src/index.ts --port $$PORT"  # source run; the shell reads PORT
       bootstrap: "api-cli create-admin --url $app.url"  # mode-invariant
 ```
 
@@ -1104,7 +1122,7 @@ Booleans and numbers are also valid shorthand for `env` values (they become the 
 
 ## Expression Syntax
 
-The `$` reference system is used in `set_env` values and `env` defaults to wire dynamic values.
+The `$` reference system is used in `set_env` values, `env` defaults and command strings (`commands.*` and `health.command`) to wire dynamic values. In a command string, a shell variable is written `$$NAME` (see [Command interpretation](#command-interpretation)).
 
 | Syntax | Meaning |
 |---|---|
@@ -1124,7 +1142,7 @@ The `$` reference system is used in `set_env` values and `env` defaults to wire 
 
 ```mermaid
 flowchart TD
-    A["$reference in set_env"] --> B{"Reference type?"}
+    A["$reference"] --> B{"Reference type?"}
     B -->|"Single segment: $host"| C["Enclosing resource property"]
     B -->|"Dot path: $resource.prop"| D["Named resource lookup"]
     B -->|"components.*"| E["Component endpoint"]
