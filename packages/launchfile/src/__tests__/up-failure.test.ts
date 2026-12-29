@@ -532,6 +532,88 @@ describe("the macOS branch's failure records", () => {
 		expect(record?.phase).toBe("prereq");
 	});
 
+	/**
+	 * Stands in for the provider's D-52 refusal class: `up` matches the class the
+	 * loaded module exports under this name.
+	 */
+	class RefusedEnv extends LaunchError {
+		readonly expectedRefusal = true as const;
+	}
+
+	/** Run `up --native` against a refusing provider; returns the exit code it asked for. */
+	async function refuseUnsuppliedEnv(): Promise<number | undefined> {
+		const refusal = new RefusedEnv(
+			buildLaunchErrorContext(
+				{
+					phase: "resolve",
+					provider: "macos-dev",
+					key: sourceErrorKey(projectDir),
+					app: "gov23",
+					message:
+						"Cannot launch: 1 required environment variable had no value.\n  - worker: QUEUE_URL",
+					unsupplied: [{ component: "worker", variable: "QUEUE_URL" }],
+				},
+				IDENTITY,
+			),
+		);
+		const fake = {
+			launchUp: () => Promise.reject(refusal),
+			UnsuppliedRequiredEnvError: RefusedEnv,
+		} as unknown as typeof import("@launchfile/macos-dev");
+		const exit = process.exit;
+		let exited: number | undefined;
+		process.exit = (code?: number) => {
+			exited = code;
+			throw new Error("exited");
+		};
+		try {
+			await expect(
+				handleUp(
+					projectDir,
+					{ native: true },
+					{ importMacos: async () => fake, indexDir, recordDir },
+				),
+			).rejects.toThrow("exited");
+		} finally {
+			process.exit = exit;
+		}
+		return exited;
+	}
+
+	it("records an unsupplied required variable, prints the provider's message and exits 1 (D-52)", async () => {
+		expect(await refuseUnsuppliedEnv()).toBe(1);
+
+		const record = await readLaunchErrorRecord(sourceErrorKey(projectDir), recordDir);
+		expect(record?.phase).toBe("resolve");
+		expect(record?.unsupplied).toEqual([{ component: "worker", variable: "QUEUE_URL" }]);
+		expect(output).toEqual([
+			"\n  Captured. Run `launchfile diagnose` for the full context.",
+			"\nCannot launch: 1 required environment variable had no value.\n  - worker: QUEUE_URL",
+		]);
+		// Nothing was provisioned, so nothing is indexed.
+		expect(Object.keys((await index()).deployments)).toHaveLength(0);
+	});
+
+	it("replaces an earlier health failure, so diagnose reports the refusal", async () => {
+		await expect(
+			handleUp(
+				projectDir,
+				{ native: true },
+				macosDeps(() => Promise.reject(macosError("health", "web did not become healthy"))),
+			),
+		).rejects.toThrow("did not become healthy");
+
+		await refuseUnsuppliedEnv();
+
+		let printed = "";
+		const print = (t: string): void => {
+			printed += t;
+		};
+		await handleDiagnose(undefined, {}, { out: print, err: print }, recordDir);
+		expect(printed).toContain("worker: QUEUE_URL");
+		expect(printed).not.toContain("did not become healthy");
+	});
+
 	it("keys two checkouts of one app separately", async () => {
 		const other = await mkdtemp(join(tmpdir(), "lf-project-"));
 		await writeFile(join(other, "Launchfile"), "name: gov23\n");
