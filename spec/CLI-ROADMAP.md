@@ -18,7 +18,9 @@ these flags, and a test fails when a declared flag is missing from it
 A phase 1 row without ✓ is
 planned and not yet shipped. A PR that adds or changes a verb or flag updates
 its row in the same PR. The globals `--help`, `--version` and `--no-color`
-apply to every verb and are not repeated per row. Whether to generate or
+apply to every verb and are not repeated per row.
+`--no-color`, or a set `NO_COLOR`, turns off ANSI colour in all CLI output.
+Colour is also off when the output is not a terminal. Whether to generate or
 CI-check this table is the same question
 [#412](https://github.com/launchfile/launchfile/issues/412) asks for
 `catalog/README.md`; one ruling will cover both.
