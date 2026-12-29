@@ -147,10 +147,10 @@ host:
 `),
 		);
 		expect(found.map((d) => d.path)).toEqual([
-			"components.default.host",
-			"components.default.host.docker",
-			"components.default.host.filesystem",
-			"components.default.host.network",
+			"host",
+			"host.docker",
+			"host.filesystem",
+			"host.network",
 		]);
 		for (const d of found) {
 			expect(d.deprecated_in).toBe(DEPRECATED_IN);
@@ -165,10 +165,27 @@ host:
 			readLaunch("name: legacy\nimage: app:1\nhost:\n  network: bridge\n"),
 		);
 		expect(found.map((d) => d.path)).toEqual([
-			"components.default.host",
-			"components.default.host.network",
+			"host",
+			"host.network",
 		]);
 		expect(found[1]!.hint).toContain("drop the key");
+	});
+
+	it("keeps the full path for a component the file itself names default", () => {
+		const found = lintDeprecations(
+			readLaunch(`
+name: legacy
+components:
+  default:
+    image: app:1
+    host:
+      docker: required
+`),
+		);
+		expect(found.map((d) => d.path)).toEqual([
+			"components.default.host",
+			"components.default.host.docker",
+		]);
 	});
 
 	it("names the component a top-level block inherits into (D-25)", () => {

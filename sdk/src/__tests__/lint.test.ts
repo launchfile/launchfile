@@ -687,7 +687,7 @@ components:
 		expect(lintLaunch(launch, { suppressPortabilityWarnings: true })).toEqual([]);
 	});
 
-	it("names the top-level single-component as components.default", () => {
+	it("names a top-level env entry by the path in the file (#356)", () => {
 		const launch = readLaunch(`
 name: acme
 image: api:latest
@@ -696,7 +696,21 @@ env:
 `);
 		const warnings = lintLaunch(launch, { suppressPortabilityWarnings: true });
 		expect(warnings).toHaveLength(1);
-		expect(warnings[0]).toContain("components.default.env.DB_HOST:");
+		expect(warnings[0]).toMatch(/^env\.DB_HOST: /);
+	});
+
+	it("keeps the full path for a component the file itself names default", () => {
+		const launch = readLaunch(`
+name: acme
+components:
+  default:
+    image: api:latest
+    env:
+      DB_HOST: $host
+`);
+		const warnings = lintLaunch(launch, { suppressPortabilityWarnings: true });
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toMatch(/^components\.default\.env\.DB_HOST: /);
 	});
 
 	it("does not warn on commands.*.command bare references (#227's scope)", () => {
@@ -927,10 +941,10 @@ requires:
 	it("emits a finding per deprecated key present, with all four D-42 parts", () => {
 		const found = lintDeprecations(readLaunch(LEGACY));
 		const byPath = new Map(found.map((d) => [d.path, d]));
-		expect([...byPath.keys()]).toContain("components.default.host.docker");
-		expect([...byPath.keys()]).toContain("components.default.host.network");
-		expect([...byPath.keys()]).toContain("components.default.host.filesystem");
-		const docker = byPath.get("components.default.host.docker")!;
+		expect([...byPath.keys()]).toContain("host.docker");
+		expect([...byPath.keys()]).toContain("host.network");
+		expect([...byPath.keys()]).toContain("host.filesystem");
+		const docker = byPath.get("host.docker")!;
 		expect(docker.deprecated_in).toBe("launch/v1");
 		expect(docker.removed_in).toBe("launch/v2");
 		expect(docker.replacement).toBe("requires[].host.container_runtime");

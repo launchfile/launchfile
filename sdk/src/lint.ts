@@ -18,6 +18,7 @@ import {
 	RESOURCE_USE_VOCABULARY,
 } from "./resource-properties.js";
 import { AT_APP_HOST } from "./at.js";
+import { componentPath } from "./component-path.js";
 import { lintDurations } from "./durations.js";
 import { StorageVolumeSchema } from "./schema.js";
 import type {
@@ -272,7 +273,7 @@ function checkEnvBareReferences(
 						? `the fallback "${fallback}" is always used instead`
 						: "it always resolves to an empty string";
 				warnings.push(
-					`components.${componentName}.env.${key}: "$${prop}" has no resource to ` +
+					`${componentPath(componentName, component, `env.${key}`)}: "$${prop}" has no resource to ` +
 						`resolve against — env values are not evaluated in a resource's context, so ${outcome}`,
 				);
 			}

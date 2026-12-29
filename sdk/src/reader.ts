@@ -11,6 +11,7 @@
  */
 
 import { parse } from "yaml";
+import { markSynthesized } from "./component-path.js";
 import { LaunchSchema } from "./schema.js";
 import type {
 	Launch,
@@ -90,7 +91,9 @@ function normalizeLaunch(launch: Launch): NormalizedLaunch {
 		}
 	} else {
 		// Single-component mode — create a "default" component from top-level fields
-		result.components.default = normalizeComponent(extractComponentFields(launch));
+		result.components.default = markSynthesized(
+			normalizeComponent(extractComponentFields(launch)),
+		);
 	}
 
 	return result;

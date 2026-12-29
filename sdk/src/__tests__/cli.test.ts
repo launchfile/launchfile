@@ -495,10 +495,10 @@ describe("launchfile validate — deprecation reporting (D-54/D-42)", () => {
 		expect(result.valid).toBe(true);
 		expect(Array.isArray(result.deprecations)).toBe(true);
 		const docker = result.deprecations.find(
-			(d: { path: string }) => d.path === "components.default.host.docker",
+			(d: { path: string }) => d.path === "host.docker",
 		);
 		expect(docker).toEqual({
-			path: "components.default.host.docker",
+			path: "host.docker",
 			deprecated_in: "launch/v1",
 			removed_in: "launch/v2",
 			replacement: "requires[].host.container_runtime",

@@ -12,6 +12,7 @@
  * a file invalid: deprecation warns, removal migrates, nothing breaks (P-14).
  */
 
+import { componentPath } from "./component-path.js";
 import type { NormalizedLaunch } from "./types.js";
 
 /** Format version the deprecated field is still valid in (D-17 vocabulary). */
@@ -25,7 +26,10 @@ export const REMOVED_IN = "launch/v2";
  * the file the deprecated field was found.
  */
 export interface Deprecation {
-	/** Dotted location in the normalized file, e.g. `components.default.host.docker`. */
+	/**
+	 * Dotted location in the file: `host.docker` when it declares no
+	 * `components:` block, `components.<name>.host.docker` when it does.
+	 */
 	path: string;
 	/** Format version the field was deprecated in. */
 	deprecated_in: string;
@@ -143,7 +147,7 @@ export function lintDeprecations(launch: NormalizedLaunch): Deprecation[] {
 		for (const record of DEPRECATION_REGISTRY) {
 			if (valueAt(component, record.field) === undefined) continue;
 			found.push({
-				path: `components.${componentName}.${record.field}`,
+				path: componentPath(componentName, component, record.field),
 				deprecated_in: record.deprecated_in,
 				removed_in: record.removed_in,
 				replacement: record.replacement,
