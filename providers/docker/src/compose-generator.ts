@@ -56,6 +56,11 @@ import {
 import { registerSecret } from "./redact.js";
 import { refusedComponents } from "./refusals.js";
 import {
+	DEFAULT_RESOURCE_PORTS,
+	type ResourcePorts,
+	validateResourcePorts,
+} from "./resource-ports.js";
+import {
 	coverUse,
 	missingSuppliedRefs,
 	namedDatabases,
@@ -168,7 +173,7 @@ const POSTGRES_EXTENSION_SQL_NAMES: Record<string, string> = {
 // SQL extension name → smallest stock image that ships its binaries. The
 // default postgres image carries the contrib extensions (pg_trgm, hstore,
 // citext, …) but not these; declaring one swaps the service image.
-const POSTGRES_EXTENSION_IMAGES: Record<string, string> = {
+export const POSTGRES_EXTENSION_IMAGES: Record<string, string> = {
 	vector: "pgvector/pgvector:pg16",
 	postgis: "postgis/postgis:16-3.4",
 };
@@ -393,6 +398,53 @@ function atReport(
 }
 
 /**
+ * An image whose declared VOLUME set the generated compose does not fully
+ * mount, and why that is correct. `unmounted` names declared paths left on an
+ * anonymous volume; `declares-none` marks an image with no VOLUME at all.
+ */
+export type DeclaredVolumeException =
+	| {
+			readonly kind: "unmounted";
+			readonly paths: readonly string[];
+			readonly reason: string;
+	  }
+	| { readonly kind: "declares-none"; readonly reason: string };
+
+/**
+ * The one list of backing-service images that the declared-VOLUME gate
+ * (`bun run check:volumes`, src/check-declared-volumes.ts) lets through
+ * without every declared path mounted. Keyed by the exact image reference a
+ * factory emits. The gate also fails on an entry that no longer matches the
+ * image, so an entry cannot outlive the reason it records.
+ *
+ * A `declares-none` entry records that the gate cannot guard that image, not
+ * that its mount is proven right: an image that persists under a path it
+ * never declares is outside what the gate reads.
+ */
+export const DECLARED_VOLUME_EXCEPTIONS: Readonly<
+	Record<string, DeclaredVolumeException>
+> = {
+	"mongo:7": {
+		kind: "unmounted",
+		paths: ["/data/configdb"],
+		reason:
+			"/data/configdb is written only by `mongod --configsvr`, which this provider never runs (#322). " +
+			"A config-server or sharded topology would need its own named volume there.",
+	},
+	"elasticsearch:8.17.0": {
+		kind: "declares-none",
+		reason:
+			"The image declares no VOLUME. The factory mounts `path.data` under the image's WORKDIR " +
+			"(/usr/share/elasticsearch/data), the path Elastic's container documentation mounts.",
+	},
+	"memcached:1-alpine": {
+		kind: "declares-none",
+		reason:
+			"In-memory by design: the service holds no state, so no volume is correct.",
+	},
+};
+
+/**
  * The resource types this generator holds a factory for — what the refusal
  * set's `PROVISIONED_TYPES` must equal, so a factory added here is refused
  * nowhere and a type listed there is always provisionable.
@@ -414,9 +466,14 @@ export function provisionedTypes(): string[] {
  * straight out of a Launchfile, so `constructor`, `toString` and every other
  * `Object.prototype` key must resolve to nothing, never to an inherited
  * function that is not a factory.
+ *
+ * `resourcePorts` moves an SQL engine off its default container port
+ * (`ComposeOpts.resourcePorts`). A type it does not list keeps the default
+ * and emits exactly what it emits without the option.
  */
 function createBackingServices(
 	savedPasswords: Record<string, string>,
+	resourcePorts: ResourcePorts = {},
 ): Record<string, (name: string) => BackingService> {
 	// Use saved password or generate a new one. Keyed by `ResourcePasswordKey`,
 	// so a factory can only mint under a key `DockerState.resourcePasswords`
@@ -431,6 +488,8 @@ function createBackingServices(
 	return Object.assign(Object.create(null), {
 		postgres: (name) => {
 			const pw = getPassword("postgres");
+			const chosenPort = resourcePorts.postgres;
+			const port = chosenPort ?? DEFAULT_RESOURCE_PORTS.postgres;
 			return {
 				image: "postgres:16-alpine",
 				dataPath: "/var/lib/postgresql/data",
@@ -438,17 +497,25 @@ function createBackingServices(
 					POSTGRES_USER: "launchfile",
 					POSTGRES_PASSWORD: pw,
 					POSTGRES_DB: name,
+					// The server, the entrypoint's init-time temporary server and
+					// pg_isready all read PGPORT, so one variable moves them together.
+					...(chosenPort !== undefined ? { PGPORT: String(chosenPort) } : {}),
 				},
 				properties: {
 					host: `${name}-postgres`,
-					port: "5432",
+					port: String(port),
 					user: "launchfile",
 					password: pw,
 					name: name,
-					url: `postgres://launchfile:${encodeURIComponent(pw)}@${name}-postgres:5432/${name}?sslmode=disable`,
+					url: `postgres://launchfile:${encodeURIComponent(pw)}@${name}-postgres:${port}/${name}?sslmode=disable`,
 				},
 				healthcheck: {
-					test: ["CMD-SHELL", `pg_isready -U launchfile -d ${name}`],
+					test: [
+						"CMD-SHELL",
+						chosenPort !== undefined
+							? `pg_isready -U launchfile -d ${name} -p ${chosenPort}`
+							: `pg_isready -U launchfile -d ${name}`,
+					],
 					interval: "5s",
 					timeout: "5s",
 					retries: 5,
@@ -458,6 +525,8 @@ function createBackingServices(
 
 		mysql: (name) => {
 			const pw = getPassword("mysql");
+			const chosenPort = resourcePorts.mysql;
+			const port = chosenPort ?? DEFAULT_RESOURCE_PORTS.mysql;
 			return {
 				image: "mysql:8",
 				dataPath: "/var/lib/mysql",
@@ -469,23 +538,47 @@ function createBackingServices(
 				},
 				properties: {
 					host: `${name}-mysql`,
-					port: "3306",
+					port: String(port),
 					user: "launchfile",
 					password: pw,
 					name: name,
-					url: `mysql://launchfile:${encodeURIComponent(pw)}@${name}-mysql:3306/${name}`,
+					url: `mysql://launchfile:${encodeURIComponent(pw)}@${name}-mysql:${port}/${name}`,
 				},
 				healthcheck: {
-					test: ["CMD", "mysqladmin", "ping", "-h", "localhost"],
+					// `-h localhost` is the Unix socket, which answers on any port.
+					// With a chosen port the probe goes over TCP to that port.
+					test:
+						chosenPort !== undefined
+							? [
+									"CMD",
+									"mysqladmin",
+									"ping",
+									"-h",
+									"127.0.0.1",
+									"-P",
+									String(chosenPort),
+								]
+							: ["CMD", "mysqladmin", "ping", "-h", "localhost"],
 					interval: "5s",
 					timeout: "5s",
 					retries: 5,
+					// First-boot initialization runs a socket-only temporary server, so
+					// the TCP probe fails until the real server is up. The socket probe
+					// never sees this; the TCP one needs the failures not to count.
+					...(chosenPort !== undefined ? { start_period: "60s" } : {}),
 				},
+				// The image's entrypoint prepends `mysqld` to a command that starts
+				// with a flag.
+				...(chosenPort !== undefined
+					? { extra: { command: [`--port=${chosenPort}`] } }
+					: {}),
 			};
 		},
 
 		mariadb: (name) => {
 			const pw = getPassword("mariadb");
+			const chosenPort = resourcePorts.mariadb;
+			const port = chosenPort ?? DEFAULT_RESOURCE_PORTS.mariadb;
 			return {
 				image: "mariadb:11",
 				dataPath: "/var/lib/mysql",
@@ -497,18 +590,29 @@ function createBackingServices(
 				},
 				properties: {
 					host: `${name}-mariadb`,
-					port: "3306",
+					port: String(port),
 					user: "launchfile",
 					password: pw,
 					name: name,
-					url: `mysql://launchfile:${encodeURIComponent(pw)}@${name}-mariadb:3306/${name}`,
+					url: `mysql://launchfile:${encodeURIComponent(pw)}@${name}-mariadb:${port}/${name}`,
 				},
 				healthcheck: {
-					test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"],
+					// `healthcheck.sh --connect` answers over the Unix socket when it
+					// can, so with a chosen port a TCP ping of that port is added.
+					test:
+						chosenPort !== undefined
+							? [
+									"CMD-SHELL",
+									`healthcheck.sh --connect --innodb_initialized && mariadb-admin ping -h 127.0.0.1 -P ${chosenPort}`,
+								]
+							: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"],
 					interval: "5s",
 					timeout: "5s",
 					retries: 5,
 				},
+				...(chosenPort !== undefined
+					? { extra: { command: [`--port=${chosenPort}`] } }
+					: {}),
 			};
 		},
 
@@ -538,12 +642,9 @@ function createBackingServices(
 			return {
 				image: "mongo:7",
 				// The image declares two volumes: /data/db and /data/configdb. Only
-				// /data/db is mounted here. /data/configdb is written only by
-				// `mongod --configsvr`, which this provider never runs, so it stays
-				// on an anonymous volume deliberately — not a gap in the #270
-				// invariant. If this factory ever runs mongo as a config server or
-				// in a sharded/replica-set topology, /data/configdb needs its own
-				// named volume at that point.
+				// /data/db is mounted; /data/configdb stays on an anonymous volume
+				// deliberately. The reason is recorded in DECLARED_VOLUME_EXCEPTIONS
+				// ["mongo:7"], which the declared-VOLUME gate reads.
 				dataPath: "/data/db",
 				environment: {
 					MONGO_INITDB_ROOT_USERNAME: "launchfile",
@@ -604,7 +705,7 @@ function createBackingServices(
 				image: "elasticsearch:8.17.0",
 				// The one entry not taken from a VOLUME declaration: this image declares none. It
 				// is `path.data` under the image's WORKDIR, which is what Elastic's own container
-				// documentation mounts.
+				// documentation mounts. Recorded in DECLARED_VOLUME_EXCEPTIONS.
 				dataPath: "/usr/share/elasticsearch/data",
 				environment: {
 					"discovery.type": "single-node",
@@ -713,7 +814,7 @@ function createBackingServices(
 
 		memcache: (_name) => ({
 			image: "memcached:1-alpine",
-			// In-memory by design: no volume.
+			// In-memory by design: no volume. Recorded in DECLARED_VOLUME_EXCEPTIONS.
 			dataPath: null,
 			environment: {},
 			properties: {
@@ -932,6 +1033,20 @@ export interface ComposeOpts {
 	 * optional one ungranted. See host-capabilities.ts for what a grant may set.
 	 */
 	hostCapabilities?: HostCapabilityPolicy;
+	/**
+	 * Container port per SQL backing service this provider provisions (#568):
+	 * `postgres`, `mysql`, `mariadb`. For a listed type the engine listens on
+	 * the given port, its healthcheck probes that port, and the `port` and
+	 * `url` properties publish it — so an entry that ignores `$port` and
+	 * assumes the engine default fails to connect instead of passing by luck.
+	 * Each value must be an integer from 1 to 65535; anything else throws
+	 * `InvalidResourcePortError` rather than falling back to the default.
+	 * Absent, every engine keeps its default and the output is unchanged.
+	 *
+	 * This is the port INSIDE the compose network. Host ports published for
+	 * the app's own endpoints (`hostPorts`) are unrelated.
+	 */
+	resourcePorts?: ResourcePorts;
 }
 
 // D-50 row 1 and row 2 shapes are the SDK's — every provider reports the same
@@ -1221,7 +1336,10 @@ export function launchToCompose(
 		),
 	);
 
-	const backingServices = createBackingServices(resourcePasswords);
+	const backingServices = createBackingServices(
+		resourcePasswords,
+		validateResourcePorts(opts.resourcePorts),
+	);
 
 	// Pre-generate app-wide secrets
 	if (launch.secrets) {
