@@ -9,6 +9,17 @@
  * or whose type changed, fails the build.
  */
 declare module "@launchfile/macos-dev" {
+	import { LaunchError } from "@launchfile/sdk";
+
+	/**
+	 * The D-52 refusal `launchUp` throws for an unsupplied `required:`
+	 * variable. A `LaunchError` (so `up` records it) carrying the
+	 * `expectedRefusal` marker (so `up` prints its message and exits 1).
+	 */
+	export class UnsuppliedRequiredEnvError extends LaunchError {
+		readonly expectedRefusal: true;
+	}
+
 	export function launchUp(opts?: {
 		projectDir?: string;
 		dryRun?: boolean;

@@ -213,3 +213,58 @@ export async function launchErrorFrom(
 		warnings: context.warnings,
 	});
 }
+
+/** One `required:` variable the operator channel did not supply (D-52). */
+export interface UnsuppliedRequiredVar {
+	component: string;
+	key: string;
+	sensitive: boolean;
+}
+
+/**
+ * Thrown by `launchUp` when a `required:` env var has no value from any source
+ * (PROVIDERS.md §10 rule 8, deploying branch; D-52). This is the hard-fail
+ * branch: no prompt, no fabricated value, no partial launch.
+ *
+ * It is a `LaunchError` so the CLI persists it as a failure record with
+ * `unsupplied[]` filled in, and `launchfile diagnose` reports the refusal
+ * rather than whatever failed before it. The phase is `resolve`: nothing has
+ * been provisioned when it throws. Neither the message nor the record holds a
+ * value, only component and variable names. The `expectedRefusal` marker tells
+ * both CLI entry points to print the message and exit, with no stack trace.
+ */
+export class UnsuppliedRequiredEnvError extends LaunchError {
+	/** An operator-fixable precondition, not a crash — see the SDK's `ExpectedRefusal`. */
+	readonly expectedRefusal = true as const;
+	readonly vars: UnsuppliedRequiredVar[];
+
+	constructor(vars: UnsuppliedRequiredVar[], record: PhaseContext) {
+		const lines = vars.map(
+			({ component, key, sensitive }) =>
+				`  - ${component}: ${key}${sensitive ? " (sensitive)" : ""}`,
+		);
+		const message =
+			`Cannot launch: ${vars.length} required environment variable${vars.length === 1 ? "" : "s"} ` +
+			"had no value.\n" +
+			`${lines.join("\n")}\n` +
+			"\nThe Launchfile declares them `required:` with no `default:`, `generator:`, or resource\n" +
+			"binding, so you supply them. Set them in the environment and run `up` again, e.g.\n" +
+			`  ${vars[0]!.key}=<value> launch up`;
+		super(
+			buildLaunchErrorContext(
+				{
+					phase: "resolve",
+					provider: MACOS_PROVIDER,
+					key: record.key,
+					app: record.app,
+					message,
+					env: record.env,
+					unsupplied: vars.map(({ component, key }) => ({ component, variable: key })),
+				},
+				redactSecrets,
+			),
+		);
+		this.name = "UnsuppliedRequiredEnvError";
+		this.vars = vars;
+	}
+}

@@ -15,6 +15,7 @@ import {
 	selectorRefusal,
 	upComponentRefusal,
 } from "./cli-args.js";
+import { UnsuppliedRequiredEnvError } from "./errors.js";
 import { launchDown, launchEnv, launchStatus, launchUp } from "./provider.js";
 
 const args = process.argv.slice(2);
@@ -102,6 +103,13 @@ Usage:
 }
 
 main().catch((err) => {
+	// An unsupplied `required:` variable (D-52) is an operator's problem to
+	// fix, not a bug: the provider's own message, after the blank line `up`
+	// prints before every refusal, and never a stack trace.
+	if (err instanceof UnsuppliedRequiredEnvError) {
+		console.error(`\n${err.message}`);
+		process.exit(1);
+	}
 	console.error(err.message ?? err);
 	process.exit(1);
 });

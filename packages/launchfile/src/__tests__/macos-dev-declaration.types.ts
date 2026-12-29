@@ -26,6 +26,7 @@ import type {
 import type {
 	declaredEnvKeys as realDeclaredEnvKeys,
 	macosLaunchError as realMacosLaunchError,
+	UnsuppliedRequiredEnvError as RealUnsuppliedRequiredEnvError,
 } from "../../../../providers/macos-dev/src/errors.js";
 import type {
 	launchDown as realLaunchDown,
@@ -77,5 +78,12 @@ export type MacosDevDeclarationChecks = [
 	Assert<Matches<typeof Declared.declaredEnvKeys, typeof realDeclaredEnvKeys>>,
 	Assert<
 		[RealBootstrapResult] extends [Declared.BootstrapResult] ? true : false
+	>,
+	Assert<
+		[RealUnsuppliedRequiredEnvError] extends [
+			Declared.UnsuppliedRequiredEnvError,
+		]
+			? true
+			: false
 	>,
 ];

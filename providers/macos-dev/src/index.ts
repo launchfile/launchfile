@@ -23,6 +23,8 @@ export {
 	macosErrorKey,
 	macosLaunchError,
 	type PhaseContext,
+	UnsuppliedRequiredEnvError,
+	type UnsuppliedRequiredVar,
 } from "./errors.js";
 export { registerSensitiveEnv, registerSuppliedEnv } from "./env-secrets.js";
 export { registerDeclaredSecret, redactSecrets } from "./redact.js";

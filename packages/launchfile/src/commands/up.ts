@@ -324,7 +324,8 @@ export async function handleUp(
 		// import is caught here. Wrapping the launch in the same try reported
 		// every genuine launch failure — a failed Postgres provision, a failed
 		// release — as a missing npm package, which `diagnose` cannot correct.
-		const { launchUp } = await loadMacosProvider(deps.importMacos);
+		const { launchUp, UnsuppliedRequiredEnvError: MacosUnsuppliedRequiredEnvError } =
+			await loadMacosProvider(deps.importMacos);
 
 		const projectDir = upTarget.dir ?? process.cwd();
 		try {
@@ -342,12 +343,21 @@ export async function handleUp(
 			);
 		} catch (err) {
 			// The same operator-fixable refusals the docker branch prints — the
-			// two D-50 storage ones and D-58's malformed publication URL: the
-			// operator gets the provider's message, not a trace.
+			// two D-50 storage ones, D-58's malformed publication URL, and the
+			// D-52 unsupplied `required:` variable: the operator gets the
+			// provider's message, not a trace. The D-52 refusal is a
+			// `LaunchError`, so `withFailureRecord` has already written its
+			// record (phase `resolve`, `unsupplied[]` names only) for `diagnose`
+			// by the time this prints. Its class comes from the module loaded
+			// above, because the package is optional. An installed version may
+			// not export it, and `instanceof undefined` would throw a TypeError
+			// that hides the real failure.
 			if (
 				err instanceof UnboundOperatorStorageError ||
 				err instanceof MissingOperatorStoragePathError ||
-				err instanceof InvalidAppUrlError
+				err instanceof InvalidAppUrlError ||
+				(typeof MacosUnsuppliedRequiredEnvError === "function" &&
+					err instanceof MacosUnsuppliedRequiredEnvError)
 			) {
 				console.error(`\n${err.message}`);
 				process.exit(1);
