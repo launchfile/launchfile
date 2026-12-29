@@ -40,6 +40,11 @@ export interface UpFlags {
 	docker?: boolean;
 	native?: boolean;
 	detach?: boolean;
+	/**
+	 * The operator turned colour off (`--no-color` or `NO_COLOR`). Only the
+	 * native provider reads it: `up` prints no colour of its own.
+	 */
+	noColor?: boolean;
 	dryRun?: boolean;
 	name?: string;
 	/**
@@ -334,6 +339,7 @@ export async function handleUp(
 						projectDir,
 						dryRun: flags.dryRun,
 						detach: flags.detach,
+						noColor: flags.noColor,
 						components: flags.components,
 						storage: flags.storage,
 						appUrl: flags.url,

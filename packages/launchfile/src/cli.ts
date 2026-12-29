@@ -126,8 +126,10 @@ const refuseSelector = (verb: string, action: string): void => {
 const command = getPositional(0);
 const target = getPositional(1);
 
-const noColor =
-	hasFlag("no-color") || process.env.NO_COLOR !== undefined || !process.stderr.isTTY;
+/** The operator's own choice. The native provider adds its own stdout check. */
+const colorOff = hasFlag("no-color") || process.env.NO_COLOR !== undefined;
+/** For the verbs that colour stderr. */
+const noColor = colorOff || !process.stderr.isTTY;
 
 const HELP = `launchfile — describe your app, deploy it anywhere
 
@@ -176,8 +178,8 @@ Options:
   --quiet          (validate) No output, only the exit code
   --detached       (validate) Evaluate as fetched standalone, not read from the
                     app's own checkout — enables the D-43 reduced-portability check
-  --no-color       Print without ANSI colour (with validate, inspect, schema;
-                    also set by NO_COLOR)
+  --no-color       Print without ANSI colour (also set by NO_COLOR, or when
+                    output is not a terminal)
   --schema-path <path>
                    (schema) Print this JSON Schema file instead of the bundled one
   --json           Machine-readable output (with diagnose, validate)
@@ -255,6 +257,7 @@ async function main(): Promise<void> {
 				docker: hasFlag("docker"),
 				native: hasFlag("native"),
 				detach: hasFlag("detach"),
+				noColor: colorOff,
 				dryRun: hasFlag("dry-run"),
 				name: getNameFlag(),
 				components: componentsFlag(),
@@ -271,6 +274,7 @@ async function main(): Promise<void> {
 			await handleUp(target, {
 				native: true,
 				detach: hasFlag("detach"),
+				noColor: colorOff,
 				dryRun: hasFlag("dry-run"),
 				name: getNameFlag(),
 				components: componentsFlag(),

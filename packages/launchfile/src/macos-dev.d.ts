@@ -13,6 +13,8 @@ declare module "@launchfile/macos-dev" {
 		projectDir?: string;
 		dryRun?: boolean;
 		detach?: boolean;
+		/** Print component log prefixes without ANSI colour. */
+		noColor?: boolean;
 		withOptional?: boolean;
 		noBuild?: boolean;
 		/** D-41 component selector: these components plus their downward closure. */
