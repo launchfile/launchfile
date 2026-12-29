@@ -20,7 +20,6 @@
     "@tailwindcss/vite": "^4.3.4",
     "astro": "7.4.13",
     "marked": "^18.2.1",
-    "satteri": "^0.11.7",
     "shiki": "^4.6.0",
     "tailwindcss": "^4.3.4"
   },
