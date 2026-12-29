@@ -792,7 +792,7 @@ A string shorthand (`health: /health`) expands to `{ path: "/health" }`.
 | `retries` | `integer` | Consecutive failures before unhealthy (min: 1) |
 | `start_period` | `string` | Grace period before failures count — a [duration](#durations) |
 
-Use `path` for HTTP checks or `command` for exec checks. If both are present, `path` takes precedence.
+Use `path` for HTTP checks or `command` for exec checks. If both are present, `path` takes precedence. An empty `path` reads as absent.
 
 A `command` may probe an HTTP endpoint. Use this when a provider's `path` check cannot run for the app. For example, a provider may run `path` checks with an HTTP client such as `wget` or `curl` from the app's image, and some images ship neither. The command can use only tools available where the provider runs it.
 
