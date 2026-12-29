@@ -6,8 +6,7 @@
  * Every Launchfile is checked against two schemas: the SDK's Zod schema
  * (`sdk/src/schema.ts`, via `readLaunch`) and the published JSON Schema at
  * `spec/schema/launchfile.schema.json` (via ajv). The two are maintained
- * separately. This catches the published schema rejecting a file Zod accepts;
- * it does not catch the converse (issue #439).
+ * separately, and a file must pass both.
  *
  * Two severities:
  *
