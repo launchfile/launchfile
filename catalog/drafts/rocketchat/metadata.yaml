@@ -1,3 +1,25 @@
 category: Communication
-tagline: "Open-source team communication platform"
+tagline: Open-source team communication platform
 homepage: https://www.rocket.chat
+test_results:
+  last_tested: 2026-12-29
+  pull_time_seconds: 34
+  startup_time_seconds: 113
+  total_download_mb: 563
+  health_check_passed: false
+  notes: >-
+    The arm64 image pulls and Rocket.Chat starts: it logs SERVER RUNNING, and GET /health on
+    127.0.0.1:3000 answers 200 {"status":"ok"} from the host and inside the container. The health check
+    still times out, because it probes http://localhost:3000. The image's BusyBox wget resolves
+    localhost to ::1, Rocket.Chat listens on IPv4 only, and the image has no curl to fall back to
+    (#578, defect 4). MongoDB runs without a replica set, so Rocket.Chat also logs "The $changeStream
+    stage is only supported on replica sets". It warns that Rocket.Chat 9 drops MongoDB below 8.0.
+images:
+  - name: rocketchat/rocket.chat:8.8.1
+    size_mb: 289
+    platform:
+      - linux/arm64
+  - name: mongo:7
+    size_mb: 274
+    platform:
+      - linux/arm64
