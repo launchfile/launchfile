@@ -71,6 +71,14 @@ export {
 	refusedComponents,
 	type SuppliedResources,
 } from "./refusals.js";
+export {
+	DEFAULT_RESOURCE_PORTS,
+	InvalidResourcePortError,
+	RESOURCE_PORT_TYPES,
+	type ResourcePorts,
+	type ResourcePortType,
+	validateResourcePorts,
+} from "./resource-ports.js";
 export { type ResolvedSource, resolveSource } from "./source-resolver.js";
 export {
 	type DockerSourceInfo,
