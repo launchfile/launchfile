@@ -31,7 +31,7 @@ import {
 	type AppEndpointProperties,
 	UNPUBLISHED_APP_ENDPOINT,
 } from "@launchfile/sdk";
-import { Conformance } from "./gaps.js";
+import { COMPONENT_STOPS_PREFIX, Conformance } from "./gaps.js";
 import {
 	attr,
 	block,
@@ -1489,7 +1489,7 @@ function reportUntranslatedFields(
 		c.gap(
 			field,
 			"workaround",
-			`declared but not translated — the component stops at the \`${cause}\` gap, so nothing on EC2 carries it`,
+			`${COMPONENT_STOPS_PREFIX} \`${cause}\` gap, so nothing on EC2 carries it`,
 			"add runtime+commands for a portable build path, or target a container provider",
 			name,
 		);

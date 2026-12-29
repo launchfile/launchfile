@@ -36,6 +36,13 @@ export interface Ignored {
 	component?: string;
 }
 
+/**
+ * Opens the reason of every row that follows from a component stopping at an
+ * earlier gap. The report tells consequences from root causes by this text.
+ */
+export const COMPONENT_STOPS_PREFIX =
+	"declared but not translated — the component stops at the";
+
 /** Collects translation outcomes for one Launchfile. */
 export class Conformance {
 	readonly mapped: Mapping[] = [];
@@ -159,6 +166,14 @@ export function renderConformanceReport(entries: ConformanceEntry[]): string {
 		0,
 	);
 	const totalGaps = entries.reduce((n, e) => n + e.conformance.gaps.length, 0);
+	const untranslatedFields = entries.reduce(
+		(n, e) =>
+			n +
+			e.conformance.gaps.filter((g) =>
+				g.reason.startsWith(COMPONENT_STOPS_PREFIX),
+			).length,
+		0,
+	);
 	const totalIgnored = entries.reduce(
 		(n, e) => n + e.conformance.ignored.length,
 		0,
@@ -185,7 +200,9 @@ export function renderConformanceReport(entries: ConformanceEntry[]): string {
 	lines.push("");
 	lines.push(`- **${entries.length}** Launchfile(s) translated`);
 	lines.push(`- **${totalMapped}** field mappings`);
-	lines.push(`- **${totalGaps}** gaps logged (never silently dropped)`);
+	lines.push(
+		`- **${totalGaps - untranslatedFields}** root-cause gaps, **${untranslatedFields}** declared fields not translated because of them (${totalGaps} rows; never silently dropped)`,
+	);
 	lines.push(`- **${totalIgnored}** specializations safely ignored`);
 	lines.push("");
 
