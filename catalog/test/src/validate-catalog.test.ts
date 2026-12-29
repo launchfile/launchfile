@@ -176,19 +176,19 @@ describe("collectExtensionKeywords", () => {
 	});
 });
 
-describe("validateCatalog — published schema", () => {
-	function fixtureRoot(files: Record<string, string>): string {
-		const root = mkdtempSync(join(tmpdir(), "catalog-"));
-		const schemaPath = join(root, PUBLISHED_SCHEMA_PATH);
-		mkdirSync(dirname(schemaPath), { recursive: true });
-		writeFileSync(schemaPath, JSON.stringify(publishedSchema()));
-		for (const [path, text] of Object.entries(files)) {
-			mkdirSync(dirname(join(root, path)), { recursive: true });
-			writeFileSync(join(root, path), text);
-		}
-		return root;
+function fixtureRoot(files: Record<string, string>): string {
+	const root = mkdtempSync(join(tmpdir(), "catalog-"));
+	const schemaPath = join(root, PUBLISHED_SCHEMA_PATH);
+	mkdirSync(dirname(schemaPath), { recursive: true });
+	writeFileSync(schemaPath, JSON.stringify(publishedSchema()));
+	for (const [path, text] of Object.entries(files)) {
+		mkdirSync(dirname(join(root, path)), { recursive: true });
+		writeFileSync(join(root, path), text);
 	}
+	return root;
+}
 
+describe("validateCatalog — published schema", () => {
 	it("passes a conforming entry", () => {
 		const root = fixtureRoot({
 			"catalog/apps/ok/Launchfile": "name: ok\n",
@@ -223,5 +223,39 @@ describe("validateCatalog — published schema", () => {
 		});
 		const report = validateCatalog(root, new Set());
 		expect(report.findings.some((f) => f.severity === "error" && f.file === "catalog")).toBe(true);
+	});
+});
+
+describe("validateCatalog — unknown metadata.yaml keys", () => {
+	const launchfile = "catalog/drafts/app/Launchfile";
+	const metadata = "catalog/drafts/app/metadata.yaml";
+	const files = { [launchfile]: "name: app\n", [metadata]: "tagline: An app\nknwon_issues: x\n" };
+
+	it("warns once, without an error, when the entry's Launchfile changed", () => {
+		const { findings } = validateCatalog(fixtureRoot(files), new Set([launchfile]));
+		expect(findings).toHaveLength(1);
+		expect(findings[0]?.severity).toBe("warning");
+		expect(findings[0]?.file).toBe(metadata);
+		expect(findings[0]?.message).toContain('"knwon_issues"');
+	});
+
+	it("warns when only metadata.yaml changed", () => {
+		const { findings } = validateCatalog(fixtureRoot(files), new Set([metadata]));
+		expect(findings.map((f) => f.severity)).toEqual(["warning"]);
+	});
+
+	it("stays silent for an entry the change does not touch", () => {
+		const changed = new Set(["catalog/apps/other/metadata.yaml"]);
+		expect(validateCatalog(fixtureRoot(files), changed).findings).toEqual([]);
+	});
+
+	it("stays silent when every key is known", () => {
+		const root = fixtureRoot({ ...files, [metadata]: "tagline: An app\nknown_issues: x\n" });
+		expect(validateCatalog(root, new Set([launchfile, metadata])).findings).toEqual([]);
+	});
+
+	it("still throws on a metadata.yaml that is not valid YAML", () => {
+		const root = fixtureRoot({ ...files, [metadata]: "tagline: [unclosed\n" });
+		expect(() => validateCatalog(root, new Set())).toThrow();
 	});
 });

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Static validation for every catalog Launchfile — schema plus image-reference
- * policy. Analysis only: nothing is pulled, built, or run.
+ * policy, and unknown `metadata.yaml` keys. Analysis only: nothing is pulled,
+ * built, or run.
  *
  * Every Launchfile is checked against two schemas: the SDK's Zod schema
  * (`sdk/src/schema.ts`, via `readLaunch`) and the published JSON Schema at
@@ -14,10 +15,13 @@
  *   ERROR   — fails CI. A bare `image: example/app` (silently `:latest`), or an
  *             `@sha256` digest, which `catalog/CONTRIBUTING.md` forbids because
  *             the catalog has no mechanism to re-pin one.
- *   WARNING — reported, never fatal. Scoped to the Launchfiles a change adds or
- *             edits, because `catalog/CONTRIBUTING.md` grandfathers the entries
- *             already on `:latest` and runs no sweep. A whole-catalog warning
- *             that never clears teaches reviewers to skip this job's output.
+ *   WARNING — reported, never fatal. Scoped to the catalog entries a change adds
+ *             or edits — the Launchfile or its `metadata.yaml` — because
+ *             `catalog/CONTRIBUTING.md` grandfathers the entries already on
+ *             `:latest` and runs no sweep. A whole-catalog warning that never
+ *             clears teaches reviewers to skip this job's output. The image
+ *             warnings need the Launchfile itself to change; the unknown
+ *             `metadata.yaml` key warning fires on either file.
  *
  * Usage:
  *   bun run src/validate-catalog.ts                    # ERRORs only
@@ -31,6 +35,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { parse } from "yaml";
 import { readLaunch } from "../../../sdk/src/reader.ts";
+import { lintUnknownMetadataKeys } from "./lint-metadata.ts";
 
 export type Severity = "error" | "warning";
 
@@ -223,6 +228,8 @@ interface CatalogEntry {
 	/** Repo-relative path of the Launchfile. */
 	file: string;
 	launchfilePath: string;
+	/** Repo-relative path of `metadata.yaml`, whether or not the entry has one. */
+	metadataFile: string;
 	metadataPath: string;
 }
 
@@ -239,6 +246,7 @@ function discoverEntries(repoRoot: string): CatalogEntry[] {
 				app: app.name,
 				file: `catalog/${tier}/${app.name}/Launchfile`,
 				launchfilePath,
+				metadataFile: `catalog/${tier}/${app.name}/metadata.yaml`,
 				metadataPath: join(dir, app.name, "metadata.yaml"),
 			});
 		}
@@ -382,17 +390,25 @@ export function validateCatalog(repoRoot: string, changed: Set<string>): Validat
 			// schema rejects — a contributor gets every problem in one run.
 		}
 
+		const metadataText = existsSync(entry.metadataPath)
+			? readFileSync(entry.metadataPath, "utf8")
+			: undefined;
+
 		findings.push(
 			...lintImageReferences({
 				file: entry.file,
 				text,
 				app: entry.app,
-				metadataText: existsSync(entry.metadataPath)
-					? readFileSync(entry.metadataPath, "utf8")
-					: undefined,
+				metadataText,
 				changed: changed.has(entry.file),
 			}),
 		);
+
+		if (metadataText && (changed.has(entry.file) || changed.has(entry.metadataFile))) {
+			for (const message of lintUnknownMetadataKeys(parse(metadataText))) {
+				findings.push({ severity: "warning", file: entry.metadataFile, message });
+			}
+		}
 	}
 
 	return { files: entries.length, findings };

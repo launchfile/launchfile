@@ -48,7 +48,8 @@ image-reference policy in
 [`catalog/CONTRIBUTING.md`](../CONTRIBUTING.md#image-references). A missing tag or an
 `@sha256` digest is an error anywhere in the catalog; the `:latest`-without-rationale
 and `metadata.yaml`-drift checks are warnings, and only apply to Launchfiles the change
-under review touches. Set `CATALOG_DIFF_BASE=<sha>` to name the base to diff against —
+under review touches. An unknown top-level `metadata.yaml` key is also a warning, for
+entries where the change touches the Launchfile or its `metadata.yaml`. Set `CATALOG_DIFF_BASE=<sha>` to name the base to diff against —
 CI sets it from the pull request; with it unset, no file counts as changed and the
 warnings are not evaluated.
 
@@ -131,8 +132,9 @@ name the apps a rate-limited run left to rerun only those.
 ### Top-level keys
 
 These are the top-level keys the catalog and this harness read. Any other key
-prints a warning when `bun run src/test-app.ts <app>` or the unit suite reads the
-file, and is otherwise ignored — a typo does not fail a run, but it is no longer
+prints a warning when `bun run src/test-app.ts <app>`, `bun run validate-catalog`
+(for the entries a change touches), `src/screenshot-all.ts` or the unit suite reads
+the file, and is otherwise ignored — a typo does not fail a run, but it is no longer
 silent. The set lives in `src/lint-metadata.ts`, and a test keeps it equal to
 this table.
 
