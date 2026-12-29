@@ -200,3 +200,23 @@ describe("MissingOperatorStoragePathError escapes the operator's --storage text 
 		expect(err.message).not.toContain("\x1b");
 	});
 });
+
+describe("the D-50 refusals escape names from the Launchfile (#695)", () => {
+	it.each([
+		["foo\nX", "foo\\nX"],
+		["\x1b[2J", ""],
+	])("prints a component and volume named %j on one line, with no ESC byte", (bad, shown) => {
+		const names = { component: `c-${bad}`, volume: `v-${bad}` };
+		const unbound = new UnboundOperatorStorageError([
+			{ ...names, flag: `--storage v-${bad}=<path>` },
+		]);
+		expect(unbound.message.split("\n")[1]).toBe(
+			`  - c-${shown}: v-${shown} — supply it with --storage v-${shown}=<path>`,
+		);
+		const missing = new MissingOperatorStoragePathError([
+			{ ...names, containerPath: "/music", key: "music", hostPath: "/srv" },
+		]);
+		expect(missing.message.split("\n")[1]).toBe(`  - c-${shown}: v-${shown} — --storage music=/srv`);
+		expect(unbound.message + missing.message).not.toContain("\x1b");
+	});
+});

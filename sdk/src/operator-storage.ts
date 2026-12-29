@@ -127,7 +127,8 @@ export class UnboundOperatorStorageError extends Error {
 
 	constructor(volumes: UnboundOperatorVolume[]) {
 		const lines = volumes.map(
-			({ component, volume, flag }) => `  - ${component}: ${volume} — supply it with ${flag}`,
+			({ component, volume, flag }) =>
+				`  - ${stripControlInline(component)}: ${stripControlInline(volume)} — supply it with ${stripControlInline(flag)}`,
 		);
 		super(
 			`Cannot launch: ${volumes.length} volume${volumes.length === 1 ? "" : "s"} marked ` +
@@ -154,10 +155,11 @@ export class MissingOperatorStoragePathError extends Error {
 
 	constructor(binds: StorageBind[]) {
 		const lines = binds.map(
-			// `key` and `hostPath` are the operator's `--storage` text, escaped so
-			// each bind stays on its own line.
+			// `key` and `hostPath` are the operator's `--storage` text, and the
+			// names come from the Launchfile: all are escaped so each bind stays on
+			// its own line.
 			({ component, volume, key, hostPath }) =>
-				`  - ${component}: ${volume} — --storage ${stripControlInline(key)}=${stripControlInline(hostPath)}`,
+				`  - ${stripControlInline(component)}: ${stripControlInline(volume)} — --storage ${stripControlInline(key)}=${stripControlInline(hostPath)}`,
 		);
 		super(
 			(binds.length === 1
