@@ -499,6 +499,48 @@ components:
 			expect(api?.storage?.data).not.toBe(worker?.storage?.data);
 		});
 
+		it("gives each component its own copy of inherited platform, host, and build args and secrets", () => {
+			const result = readLaunch(`
+name: my-app
+platform: [linux/amd64, linux/arm64]
+host:
+  network: host
+build:
+  context: .
+  args:
+    NODE_ENV: production
+  secrets: [npm_token]
+components:
+  api: {}
+  worker: {}
+`);
+			const api = result.components.api;
+			const worker = result.components.worker;
+			for (const component of [api, worker]) {
+				expect(component?.platform).toEqual(["linux/amd64", "linux/arm64"]);
+				expect(component?.host).toEqual({ network: "host" });
+				expect(component?.build?.args).toEqual({ NODE_ENV: "production" });
+				expect(component?.build?.secrets).toEqual(["npm_token"]);
+			}
+			expect(api?.platform).not.toBe(worker?.platform);
+			expect(api?.host).not.toBe(worker?.host);
+			expect(api?.build?.args).not.toBe(worker?.build?.args);
+			expect(api?.build?.secrets).not.toBe(worker?.build?.secrets);
+		});
+
+		it("replaces an inherited platform with the component's own", () => {
+			const result = readLaunch(`
+name: my-app
+platform: [linux/amd64, linux/arm64]
+components:
+  api:
+    platform: linux/arm64
+  worker: {}
+`);
+			expect(result.components.api?.platform).toBe("linux/arm64");
+			expect(result.components.worker?.platform).toEqual(["linux/amd64", "linux/arm64"]);
+		});
+
 		// sdk/src/reader.ts:91 passes no defaults in single-component mode —
 		// confirm none of the 10 fields regressed there.
 		it("leaves single-component mode unaffected", () => {
