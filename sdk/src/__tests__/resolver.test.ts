@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
 	parseExpression,
+	primaryEndpointProperties,
 	resolveExpression,
 	parseDotPath,
 	isExpression,
@@ -1138,6 +1139,42 @@ describe("$components named endpoints", () => {
 
 	it("resolves an unknown component to empty", () => {
 		expect(resolveExpression("$components.absent.api.port", context)).toBe("");
+	});
+});
+
+describe("primaryEndpointProperties", () => {
+	it.each([
+		["http", "http://web:3000"],
+		["https", "https://web:3000"],
+		["ws", "ws://web:3000"],
+	] as const)("builds a %s url from the listener's protocol", (protocol, url) => {
+		expect(primaryEndpointProperties({ protocol, port: 3000 }, "web")).toEqual({
+			url,
+			host: "web",
+			port: 3000,
+		});
+	});
+
+	it.each(["tcp", "udp", "grpc"] as const)("registers no url for %s", (protocol) => {
+		expect(primaryEndpointProperties({ protocol, port: 5432 }, "db")).toEqual({
+			host: "db",
+			port: 5432,
+		});
+	});
+
+	it("reads the effective listener under an active certificate", () => {
+		const entry = { protocol: "http", port: 3000, tls: "server-cert" } as const;
+		expect(primaryEndpointProperties(entry, "gitea", ["server-cert"]).url).toBe(
+			"https://gitea:3000",
+		);
+		expect(primaryEndpointProperties(entry, "gitea", []).url).toBe("http://gitea:3000");
+		expect(primaryEndpointProperties(entry, "gitea").url).toBe("http://gitea:3000");
+	});
+
+	it("uses the port the provider moved the listener to", () => {
+		expect(
+			primaryEndpointProperties({ protocol: "ws", port: 3000 }, "localhost", undefined, 49213),
+		).toEqual({ url: "ws://localhost:49213", host: "localhost", port: 49213 });
 	});
 });
 

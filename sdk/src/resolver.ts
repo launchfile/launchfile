@@ -10,7 +10,7 @@
  *   no $            — literal string
  */
 
-import { effectiveListener } from "./effective-listener.js";
+import { type EffectiveListener, effectiveListener } from "./effective-listener.js";
 import type { Provides } from "./types.js";
 import { formatUseKey } from "./uses.js";
 
@@ -230,10 +230,41 @@ export function endpointProperties(
 		props[`${entry.name}.host`] = host;
 		props[`${entry.name}.port`] = listener.port;
 		props[`${entry.name}.protocol`] = listener.protocol;
-		const scheme = ENDPOINT_URL_SCHEMES[listener.protocol];
-		if (scheme) props[`${entry.name}.url`] = `${scheme}://${host}:${listener.port}`;
+		const url = listenerUrl(listener, host);
+		if (url !== undefined) props[`${entry.name}.url`] = url;
 	}
 	return props;
+}
+
+/**
+ * Build the flat `url`/`host`/`port` keys `$components.<name>.*` reads for the
+ * one `provides` entry that stands for the component.
+ *
+ * The caller picks the entry: the first declared one (PROVIDERS.md §7), or, on
+ * a provider that allocates one port per component, the entry that port belongs
+ * to. Such a provider passes the allocated port as `port`.
+ *
+ * `url` follows D-66 rule 3: its scheme comes from the entry's effective
+ * protocol, and a protocol that names no URL scheme registers no `url`, so the
+ * reference resolves to the empty string (L-4).
+ */
+export function primaryEndpointProperties(
+	entry: Provides,
+	host: string,
+	activeCertificates?: ReadonlySet<string> | readonly string[],
+	port: number = entry.port,
+): Record<string, string | number> {
+	const url = listenerUrl({ ...effectiveListener(entry, activeCertificates), port }, host);
+	return { ...(url !== undefined && { url }), host, port };
+}
+
+/** `scheme://host:port` for a listener whose protocol names a URL scheme. */
+function listenerUrl(
+	listener: Pick<EffectiveListener, "protocol" | "port">,
+	host: string,
+): string | undefined {
+	const scheme = ENDPOINT_URL_SCHEMES[listener.protocol];
+	return scheme && `${scheme}://${host}:${listener.port}`;
 }
 
 /** Result of parsing a set_env value */

@@ -187,6 +187,7 @@ inside the deployment.
 | Function | Description |
 |----------|-------------|
 | `endpointProperties(provides, host, activeCertificates?)` | The `<endpoint>.{host, port, protocol, url}` map a provider registers for a component's named `provides` entries, reading each entry's *effective* listener (D-61 rule 2) |
+| `primaryEndpointProperties(entry, host, activeCertificates?, port?)` | The flat `{url, host, port}` a provider registers for `$components.<name>.*`. `url` takes its scheme from the entry's *effective* protocol and is absent for `tcp`, `udp` and `grpc` (D-66 rule 3) |
 | `appEndpointReferences(launch)` | Every `$app.endpoints…` reference in the file's `env:` defaults and `set_env:` values, in declaration order — so a provider can warn only about the endpoints the app actually asks for |
 | `APP_ENDPOINT_PROPERTIES` | The properties `$app.endpoints.<name>.*` addresses: the standard `$app.*` set (D-33, D-35) less `name` |
 | `UNPUBLISHED_APP_ENDPOINT` | The answer for an endpoint the provider publishes no address for (D-63 rule 4) — every property `""`, degrading as an unknown `$app.*` property does (L-4) |

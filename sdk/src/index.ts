@@ -106,6 +106,7 @@ export {
 	isExpression,
 	parseDotPath,
 	parseExpression,
+	primaryEndpointProperties,
 	REFUSED_PRIMARY_ADDRESS,
 	type ResolverContext,
 	resolveExpression,
