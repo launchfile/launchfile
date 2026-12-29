@@ -10,7 +10,7 @@ import { resolve, dirname, join } from "node:path";
 import { lintDeprecations } from "./deprecations.js";
 import type { Deprecation } from "./deprecations.js";
 import { stripControl, stripControlInline } from "./errors.js";
-import { lintLaunch, lintUnknownStorageKeys } from "./lint.js";
+import { lintLaunch, lintUnknownEnvKeys, lintUnknownStorageKeys } from "./lint.js";
 import { parseLaunchYaml, readLaunch, validateLaunch } from "./reader.js";
 import type { NormalizedLaunch } from "./types.js";
 
@@ -224,7 +224,7 @@ export function cmdValidate(path: string, opts: ValidateOpts = {}): ValidateResu
 
 	try {
 		// Parse once, feed both paths: schema validation strips unrecognized
-		// keys, so the unknown-storage-key lint can only see them on the raw
+		// keys, so the unknown-key lints can only see them on the raw
 		// document — never on the normalized result.
 		const raw = parseLaunchYaml(yaml);
 		const launch = validateLaunch(raw);
@@ -242,6 +242,7 @@ export function cmdValidate(path: string, opts: ValidateOpts = {}): ValidateResu
 				suppressPortabilityWarnings: envFlag("LAUNCHFILE_NO_PORTABILITY_WARNINGS"),
 			}),
 			...lintUnknownStorageKeys(raw),
+			...lintUnknownEnvKeys(raw),
 		].map(stripControlInline);
 		const deprecations = lintDeprecations(launch);
 

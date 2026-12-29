@@ -44,8 +44,8 @@ const MAX_ALIAS_COUNT = 100;
  * Parse a YAML string into a raw document with the size and alias caps
  * applied. Exposed separately from {@link readLaunch} because schema
  * validation strips unrecognized keys — a caller that needs to inspect
- * what the author actually wrote (e.g. `validate`'s unknown-storage-key
- * lint) must read the raw document, and this keeps that read behind the
+ * what the author actually wrote (e.g. `validate`'s unknown-key
+ * lints) must read the raw document, and this keeps that read behind the
  * same security caps as the validated path.
  */
 export function parseLaunchYaml(yaml: string): unknown {

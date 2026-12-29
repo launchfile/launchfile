@@ -19,7 +19,7 @@ import {
 } from "./resource-properties.js";
 import { AT_APP_HOST } from "./at.js";
 import { lintDurations } from "./durations.js";
-import { StorageVolumeSchema } from "./schema.js";
+import { EnvVarObjectSchema, StorageVolumeSchema } from "./schema.js";
 import type {
 	NormalizedComponent,
 	NormalizedLaunch,
@@ -318,56 +318,75 @@ function checkRepeatedEnvGenerators(
 }
 
 /**
- * Storage keys the schema recognizes, derived from the schema itself so a
- * future ratified field can never produce a stale false warning.
+ * Keys the schema recognizes in one entry of each block, derived from the
+ * schema itself so a future ratified field can never produce a stale false
+ * warning.
  */
-const KNOWN_STORAGE_KEYS = Object.keys(StorageVolumeSchema.shape);
+const KNOWN_ENTRY_KEYS = {
+	storage: Object.keys(StorageVolumeSchema.shape),
+	env: Object.keys(EnvVarObjectSchema.shape),
+} as const;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
- * Warn on unrecognized keys in storage entries (#239). Zod's default strip
- * mode deletes unlisted keys at parse, so a `NormalizedLaunch` can never
- * carry them — this check MUST take the raw YAML document (as returned by
- * the reader's `parseLaunchYaml`), which is why it is a separate function rather
- * than part of {@link lintLaunch}. Warn-only per D-46's unknown-vocabulary
- * posture: parse still succeeds, `valid` and the exit code are untouched.
- * Covers both spellings — `components.<name>.storage` and the top-level
- * single-component `storage` block.
+ * Warn on unrecognized keys in the entries of one block, `storage` or `env`.
+ * Zod's default strip mode deletes unlisted keys at parse, so a
+ * `NormalizedLaunch` can never carry them — this check MUST take the raw YAML
+ * document (as returned by the reader's `parseLaunchYaml`), which is why its
+ * callers are separate functions rather than part of {@link lintLaunch}.
+ * Warn-only per D-46's unknown-vocabulary posture: parse still succeeds,
+ * `valid` and the exit code are untouched. Covers both spellings —
+ * `components.<name>.<block>` and the top-level block. An entry in a scalar
+ * form has no keys to check.
  */
-export function lintUnknownStorageKeys(raw: unknown): string[] {
+function lintUnknownEntryKeys(
+	raw: unknown,
+	block: keyof typeof KNOWN_ENTRY_KEYS,
+): string[] {
 	const warnings: string[] = [];
 	if (!isPlainObject(raw)) return warnings;
+	const known = KNOWN_ENTRY_KEYS[block];
 
-	const checkBlock = (storage: unknown, prefix: string): void => {
-		if (!isPlainObject(storage)) return;
-		for (const [entryName, entry] of Object.entries(storage)) {
+	const checkBlock = (entries: unknown, prefix: string): void => {
+		if (!isPlainObject(entries)) return;
+		for (const [entryName, entry] of Object.entries(entries)) {
 			if (!isPlainObject(entry)) continue;
 			const unrecognized = Object.keys(entry).filter(
-				(key) => !KNOWN_STORAGE_KEYS.includes(key),
+				(key) => !known.includes(key),
 			);
 			if (unrecognized.length === 0) continue;
 			warnings.push(
-				`storage "${prefix}${entryName}": unrecognized keys ` +
+				`${block} "${prefix}${entryName}": unrecognized keys ` +
 					`${unrecognized.map((key) => `"${key}"`).join(", ")} ` +
-					`(known: ${KNOWN_STORAGE_KEYS.join(", ")}) — unknown keys are ` +
+					`(known: ${known.join(", ")}) — unknown keys are ` +
 					"ignored and will not affect deployment",
 			);
 		}
 	};
 
-	checkBlock(raw.storage, "");
+	checkBlock(raw[block], "");
 	if (isPlainObject(raw.components)) {
 		for (const [componentName, component] of Object.entries(raw.components)) {
 			if (isPlainObject(component)) {
-				checkBlock(component.storage, `${componentName}.`);
+				checkBlock(component[block], `${componentName}.`);
 			}
 		}
 	}
 
 	return warnings;
+}
+
+/** Warn on unrecognized keys in `storage:` entries (#239). Takes the raw document; see {@link lintUnknownEntryKeys}. */
+export function lintUnknownStorageKeys(raw: unknown): string[] {
+	return lintUnknownEntryKeys(raw, "storage");
+}
+
+/** Warn on unrecognized keys in object-form `env:` entries (#438). Takes the raw document; see {@link lintUnknownEntryKeys}. */
+export function lintUnknownEnvKeys(raw: unknown): string[] {
+	return lintUnknownEntryKeys(raw, "env");
 }
 
 /**
