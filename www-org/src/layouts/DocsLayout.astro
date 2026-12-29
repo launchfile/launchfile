@@ -81,7 +81,7 @@ const { title, description, currentPath } = Astro.props;
 
     // --- Heading anchor links (cloned from template, no innerHTML) ---
     const anchorTemplate = document.getElementById("anchor-icon-template") as HTMLTemplateElement;
-    document.querySelectorAll("article h2[id], article h3[id]").forEach((heading) => {
+    document.querySelectorAll("article h2[id], article h3[id], article h4[id]").forEach((heading) => {
       const id = heading.getAttribute("id");
       if (!id || !anchorTemplate) return;
       const anchor = anchorTemplate.content.firstElementChild!.cloneNode(true) as HTMLAnchorElement;
@@ -89,25 +89,6 @@ const { title, description, currentPath } = Astro.props;
       anchor.setAttribute("aria-label", `Link to ${heading.textContent}`);
       heading.appendChild(anchor);
     });
-
-    // --- Scroll-aware active section tracking ---
-    const tocLinks = document.querySelectorAll<HTMLAnchorElement>(".sidebar-toc a");
-    if (tocLinks.length > 0) {
-      const headings = document.querySelectorAll("article h2[id], article h3[id]");
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              tocLinks.forEach((l) => l.classList.remove("toc-active"));
-              const match = document.querySelector(`.sidebar-toc a[href="#${entry.target.id}"]`);
-              match?.classList.add("toc-active");
-            }
-          }
-        },
-        { rootMargin: "-80px 0px -80% 0px" }
-      );
-      headings.forEach((h) => observer.observe(h));
-    }
   });
 </script>
 
