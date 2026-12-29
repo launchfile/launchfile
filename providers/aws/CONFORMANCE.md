@@ -13,8 +13,8 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 ## Summary
 
 - **85** Launchfile(s) translated
-- **165** field mappings
-- **402** gaps logged (never silently dropped)
+- **158** field mappings
+- **409** gaps logged (never silently dropped)
 - **8** specializations safely ignored
 
 ### Distinct gaps
@@ -1272,18 +1272,18 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### daily-sync
 
-> Source: `spec/examples/cron-job.yaml` — 5 mapped, 1 gap(s), 0 ignored
+> Source: `spec/examples/cron-job.yaml` — 4 mapped, 2 gap(s), 0 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
 | `requires:postgres` | `aws_db_instance` | — |
 | `runtime:node` | `aws_instance (cloud-init)` | default |
-| `commands.start` | `systemd unit (run slot)` | default |
 | `restart` | `systemd Restart=no` | default |
 | `env` | `aws_ssm_parameter` | default |
 
 **Gaps**
 
+- 🟡 `commands.start` _(default)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
 - 🟢 `schedule` _(default)_: cron schedule not mapped (no EventBridge Scheduler in this probe) — map to aws_scheduler_schedule
 
 ### my-app
@@ -1325,13 +1325,12 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### launchpad
 
-> Source: `spec/examples/host-orchestrator.yaml` — 8 mapped, 4 gap(s), 1 ignored
+> Source: `spec/examples/host-orchestrator.yaml` — 7 mapped, 5 gap(s), 1 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
 | `provides:http:3001` | `aws_security_group ingress` | default |
 | `runtime:bun` | `aws_instance (cloud-init)` | default |
-| `commands.start` | `systemd unit (run slot)` | default |
 | `commands.build` | `cloud-init (prepare slot)` | default |
 | `env` | `aws_ssm_parameter` | default |
 | `health` | `aws_lb_target_group health_check` | default |
@@ -1344,6 +1343,7 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 - 🔴 `requires:host.container_runtime` _(default)_: component requires host capability container_runtime=docker; a bare EC2 target cannot grant it — use an ECS/container provider
 - 🔴 `requires:host.network` _(default)_: component requires host capability network=host; a bare EC2 target cannot grant it — use an ECS/container provider
 - 🔴 `requires:host.filesystem` _(default)_: component requires host capability filesystem=read-write; a bare EC2 target cannot grant it — use an ECS/container provider
+- 🟡 `commands.start` _(default)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
 
 **Ignored specializations** (contract sufficed — D-40 / RFC C)
 
@@ -1382,15 +1382,13 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### hedgedoc
 
-> Source: `spec/examples/multi-component.yaml` — 12 mapped, 2 gap(s), 2 ignored
+> Source: `spec/examples/multi-component.yaml` — 10 mapped, 4 gap(s), 2 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
 | `requires:postgres` | `aws_db_instance` | — |
 | `provides:http:3000` | `aws_security_group ingress` | backend |
 | `runtime:node` | `aws_instance (cloud-init)` | backend |
-| `commands.start` | `systemd unit (run slot)` | backend |
-| `commands.release` | `cloud-init (release slot)` | backend |
 | `env` | `aws_ssm_parameter` | backend |
 | `depends_on:backend` | `terraform depends_on` | frontend |
 | `provides:http:3001` | `aws_security_group ingress` | frontend |
@@ -1402,6 +1400,8 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 **Gaps**
 
 - 🟡 `requires:postgres.version`: declared version ">=15" is a range this probe does not resolve to an engine version; it emits no engine_version, so RDS uses its default postgres version — set engine_version on aws_db_instance.hedgedoc_postgres to an RDS postgres version that satisfies ">=15"
+- 🟡 `commands.start` _(backend)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
+- 🟡 `commands.release` _(backend)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
 - 🟢 `health` _(backend)_: backend has no ALB target group, so no health check runs for it. — Expose the component, or add a container or instance health check by hand.
 
 **Ignored specializations** (contract sufficed — D-40 / RFC C)
@@ -1429,18 +1429,21 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### my-app
 
-> Source: `spec/examples/post-start-capture.yaml` — 8 mapped, 0 gap(s), 1 ignored
+> Source: `spec/examples/post-start-capture.yaml` — 7 mapped, 1 gap(s), 1 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
 | `provides:http:9999` | `aws_security_group ingress` | default |
-| `commands.start` | `aws_instance (cloud-init)` | default |
-| `commands.start` | `systemd unit (run slot)` | default |
+| `component` | `aws_instance (cloud-init)` | default |
 | `restart` | `systemd Restart=always` | default |
 | `env` | `aws_ssm_parameter` | default |
 | `health` | `aws_lb_target_group health_check` | default |
 | `provides.exposed` | `aws_lb (ALB)` | — |
 | `provides.exposed:default` | `aws_lb_target_group + listener` | default |
+
+**Gaps**
+
+- 🟡 `commands.start` _(default)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
 
 **Ignored specializations** (contract sufficed — D-40 / RFC C)
 
@@ -1480,16 +1483,14 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 ### simple-api
 
-> Source: `spec/examples/single-component.yaml` — 10 mapped, 2 gap(s), 0 ignored
+> Source: `spec/examples/single-component.yaml` — 8 mapped, 4 gap(s), 0 ignored
 
 | Launchfile field | → Terraform | Component |
 |---|---|---|
 | `requires:postgres` | `aws_db_instance` | — |
 | `provides:http:8080` | `aws_security_group ingress` | default |
 | `runtime:node` | `aws_instance (cloud-init)` | default |
-| `commands.start` | `systemd unit (run slot)` | default |
 | `commands.build` | `cloud-init (prepare slot)` | default |
-| `commands.release` | `cloud-init (release slot)` | default |
 | `env` | `aws_ssm_parameter` | default |
 | `health` | `aws_lb_target_group health_check` | default |
 | `provides.exposed` | `aws_lb (ALB)` | — |
@@ -1499,6 +1500,8 @@ A gap of any severity never stops `translate()`: every gap is recorded and the r
 
 - 🟢 `supports:redis`: optional resources (supports) are not provisioned by this probe — provision behind a Terraform variable toggle
 - 🟡 `env.API_KEY` _(default)_: required env var with no default, generator, or set_env binding — the operator must supply the value — supply it at apply time (SSM parameter or TF variable), or give the Launchfile a `default:` or `generator:`
+- 🟡 `commands.start` _(default)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
+- 🟡 `commands.release` _(default)_: the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them — give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot
 
 ### notes-app
 

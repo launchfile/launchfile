@@ -1600,3 +1600,48 @@ health: /healthz
 		expect(rows[0]?.reason).toContain("stops at the `image` gap");
 	});
 });
+
+describe("translate — command slots and the component environment (PROVIDERS.md §10 item 14)", () => {
+	const SLOTS = `
+runtime: node
+commands:
+  build: "npm ci"
+  release: "printenv DB_URL"
+  start: "printenv DB_URL"
+`;
+
+	it("reports release and start as gaps, naming the component, when it resolves a variable", () => {
+		const { conformance } = tf(`
+version: launch/v1
+name: app
+${SLOTS}
+requires:
+  - type: postgres
+    set_env:
+      DB_URL: $url
+env:
+  DB_URL: { default: from-env }
+`);
+		for (const field of ["commands.release", "commands.start"]) {
+			const rows = conformance.gaps.filter((g) => g.field === field);
+			expect(rows, field).toHaveLength(1);
+			expect(rows[0]?.severity, field).toBe("workaround");
+			expect(rows[0]?.component, field).toBe("default");
+			expect(rows[0]?.reason, field).toContain("without the component's environment");
+			expect(conformance.mapped.some((m) => m.field === field), field).toBe(false);
+		}
+		// The prepare slot is outside the duty.
+		expect(conformance.mapped.some((m) => m.field === "commands.build")).toBe(true);
+	});
+
+	it("maps release and start when the component resolves no variable", () => {
+		const { conformance } = tf(`
+version: launch/v1
+name: app
+${SLOTS}`);
+		const mapped = conformance.mapped.map((m) => m.field);
+		expect(mapped).toContain("commands.release");
+		expect(mapped).toContain("commands.start");
+		expect(conformance.gaps.some((g) => g.field.startsWith("commands."))).toBe(false);
+	});
+});

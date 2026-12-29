@@ -59,6 +59,8 @@ export function healthBudgetMs(health: NormalizedHealth, fallbackMs: number): nu
  * it with `healthBudgetMs`. `exited` is aborted when the component's process
  * exits: a process that is gone will never answer, so the poll stops there
  * instead of spending the rest of the window on a port nothing listens on.
+ * `env` is the component's resolved environment; a `command` check runs with it
+ * (PROVIDERS.md §10 item 14).
  */
 export async function waitForHealthy(
 	name: string,
@@ -66,6 +68,7 @@ export async function waitForHealthy(
 	port: number,
 	overallTimeout: number = 60_000,
 	exited?: AbortSignal,
+	env?: Record<string, string>,
 ): Promise<boolean> {
 	const startPeriod = parseDuration(health.start_period ?? "0s");
 	const interval = parseDuration(health.interval ?? "3s");
@@ -91,7 +94,7 @@ export async function waitForHealthy(
 					return true;
 				}
 			} else if (health.command) {
-				await shellScript(health.command, { timeout: checkTimeout, silent: true });
+				await shellScript(health.command, { timeout: checkTimeout, silent: true, env });
 				console.log(`  [${name}] Healthy`);
 				return true;
 			} else {

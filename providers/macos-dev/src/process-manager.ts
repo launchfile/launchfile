@@ -413,7 +413,14 @@ export class ProcessManager {
 		}
 		// A command check never reads the port; 0 only fills the parameter.
 		const budget = healthBudgetMs(health, this.healthTimeoutMs);
-		const ok = await waitForHealthy(proc.name, health, proc.port ?? 0, budget, proc.exited?.signal);
+		const ok = await waitForHealthy(
+			proc.name,
+			health,
+			proc.port ?? 0,
+			budget,
+			proc.exited?.signal,
+			proc.env,
+		);
 		if (ok) {
 			proc.status = "healthy";
 			proc.healthPassed = true;

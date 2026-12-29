@@ -79,7 +79,7 @@ import { allocatePorts } from "./port-allocator.js";
 import { getRuntimeInstaller } from "./runtimes/index.js";
 import { detectPackageManager } from "./lockfile-detect.js";
 import { prepareFingerprint } from "./prepare-fingerprint.js";
-import { provisionStorage, storagePaths } from "./storage.js";
+import { provisionStorage, recordedStorageContext } from "./storage.js";
 import { HealthGateError, ProcessManager } from "./process-manager.js";
 import { withConfinementRefusal } from "./safe-path.js";
 import { stopRecordedProcesses } from "./process-stopper.js";
@@ -1516,16 +1516,12 @@ async function runEnv(opts: { component?: string; projectDir?: string }): Promis
 	for (const [name, component] of Object.entries(launch.components)) {
 		if (opts.component && name !== opts.component) continue;
 
-		// Resolved storage paths (D-39) — computed, not provisioned (no mkdir):
-		// `launchfile env` only prints, and the dirs already exist from `up`.
-		// A `content: operator` volume reads back the host path `up` bound
-		// (D-50), so what prints here is what the running app was given.
-		const storageCtx: Record<string, Record<string, string>> = {};
-		for (const [volName, localPath] of Object.entries(
-			storagePaths(component.storage, name, projectDir, state.operatorStorage?.[name]),
-		)) {
-			storageCtx[volName] = { path: localPath };
-		}
+		const storageCtx = recordedStorageContext(
+			component.storage,
+			name,
+			projectDir,
+			state.operatorStorage?.[name],
+		);
 
 		const { env, unsupplied } = resolveComponentEnv(component, context, resourceMap, storageCtx);
 		minted = (await resolveGenerators(component, env, name, generatedEnv)) || minted;

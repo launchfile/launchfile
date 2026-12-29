@@ -1336,12 +1336,10 @@ function emitComponent(
 	if (dependsOn.length > 0) instanceBody.push(attr("depends_on", dependsOn));
 	blocks.push(block("resource", ["aws_instance", instanceTf], instanceBody));
 	c.map(
-		comp.runtime ? `runtime:${comp.runtime}` : "commands.start",
+		comp.runtime ? `runtime:${comp.runtime}` : "component",
 		"aws_instance (cloud-init)",
 		name,
 	);
-	if (comp.commands?.start)
-		c.map("commands.start", "systemd unit (run slot)", name);
 	if (comp.restart)
 		c.map(
 			"restart",
@@ -1350,8 +1348,6 @@ function emitComponent(
 		);
 	if (comp.commands?.build)
 		c.map("commands.build", "cloud-init (prepare slot)", name);
-	if (comp.commands?.release)
-		c.map("commands.release", "cloud-init (release slot)", name);
 
 	// storage → EBS volumes.
 	if (comp.storage) {
@@ -1438,6 +1434,7 @@ function emitComponent(
 	}
 	if (Object.keys(resolvedEnv).length > 0)
 		c.map("env", "aws_ssm_parameter", name);
+	reportSlotEnvironment(comp, name, Object.keys(resolvedEnv).length > 0, c);
 
 	if (comp.schedule) {
 		c.gap(
@@ -1451,6 +1448,39 @@ function emitComponent(
 
 	// Stash the instance ref so the ALB can attach it.
 	targetGroupFor[name] = instanceTf;
+}
+
+/**
+ * Record how the `release` and run slots reach the instance (PROVIDERS.md §10
+ * item 14). Both run without the component's environment: the values go to SSM
+ * Parameter Store, the unit's optional `EnvironmentFile` is never written, and
+ * `release` is a plain cloud-init line. A slot whose component resolves no
+ * variables loses nothing, so it is mapped.
+ */
+function reportSlotEnvironment(
+	comp: NormalizedComponent,
+	name: string,
+	hasEnv: boolean,
+	c: Conformance,
+): void {
+	const slots = [
+		["commands.start", comp.commands?.start, "systemd unit (run slot)"],
+		["commands.release", comp.commands?.release, "cloud-init (release slot)"],
+	] as const;
+	for (const [field, command, target] of slots) {
+		if (!command) continue;
+		if (!hasEnv) {
+			c.map(field, target, name);
+			continue;
+		}
+		c.gap(
+			field,
+			"workaround",
+			"the command runs without the component's environment: its values are published to SSM Parameter Store and nothing on the instance reads them",
+			"give the instance an IAM profile that can read the component's SSM parameters, and load them into this command's environment at boot",
+			name,
+		);
+	}
 }
 
 /**

@@ -57,6 +57,24 @@ export function storagePaths(
 }
 
 /**
+ * The `$storage.<name>.path` values one component resolves with (D-39), read
+ * back after `up` by the verbs that provision nothing. A `content: operator`
+ * volume gives the host path `up` bound (D-50).
+ */
+export function recordedStorageContext(
+	storage: Record<string, StorageVolume> | undefined,
+	componentName: string,
+	projectDir: string,
+	operatorPaths?: Readonly<Record<string, string>>,
+): Record<string, { path: string }> {
+	return Object.fromEntries(
+		Object.entries(storagePaths(storage, componentName, projectDir, operatorPaths)).map(
+			([name, path]) => [name, { path }],
+		),
+	);
+}
+
+/**
  * Create the local directories for a component's storage volumes and return the
  * volume-name → local-path map (the home-#3 value the resolver injects as
  * `$storage.<name>.path`, D-39). Previously the return was keyed by container

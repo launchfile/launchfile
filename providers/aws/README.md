@@ -121,6 +121,8 @@ mapping; it is not yet an applyable stack:
   `aws_ssm_parameter` values the translation creates — env is *modeled* but not
   *delivered*. A real `apply` would stand up infra, but the app wouldn't receive
   its environment. (Beta milestone: instance profile + an SSM-fetch in cloud-init.)
+  The conformance report lists `commands.release` and `commands.start` as gaps for
+  every component that resolves a variable.
 - **Source is assumed present.** The portable build path runs `commands.build` on
   EC2 against `/opt/app`, but a Launchfile carries no source location, so the
   clone/copy is out of band. This is itself a finding (see below).

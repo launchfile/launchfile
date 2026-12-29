@@ -57,7 +57,7 @@ describe("launchfile-aws translate (CLI)", () => {
 		const { launchfile, out } = scratch();
 		const r = translate([launchfile, "--out", out]);
 		expect(r.status).toBe(0);
-		expect(r.stdout).toContain("0 gap(s)");
+		expect(r.stdout).toContain("1 gap(s)");
 		expect(existsSync(join(out, "main.tf"))).toBe(true);
 	});
 
@@ -116,7 +116,7 @@ describe("launchfile-aws translate (CLI)", () => {
 		);
 		const r = translate([launchfile, "--out", out]);
 		expect(r.status).toBe(0);
-		expect(r.stdout).toContain("0 gap(s)");
+		expect(r.stdout).toContain("1 gap(s)");
 		expect(readFileSync(join(out, "main.tf"), "utf8")).toContain(
 			'resource "random_bytes" "lf_secret_session"',
 		);

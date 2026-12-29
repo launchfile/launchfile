@@ -29,6 +29,7 @@ import {
 } from "@launchfile/sdk";
 import { withConfinementRefusal } from "./safe-path.js";
 import { loadState, saveState } from "./state.js";
+import { recordedStorageContext } from "./storage.js";
 import {
 	resolveComponentEnv,
 	resolveGenerators,
@@ -370,7 +371,13 @@ async function runBootstrap(
 		// after the last `up`) is persisted before the command runs, so
 		// `up`/`env`/`bootstrap` keep agreeing on it.
 		const component = launch.components[name]!;
-		const { env, unsupplied } = resolveComponentEnv(component, context, resourceMap);
+		const storageCtx = recordedStorageContext(
+			component.storage,
+			name,
+			projectDir,
+			state.operatorStorage?.[name],
+		);
+		const { env, unsupplied } = resolveComponentEnv(component, context, resourceMap, storageCtx);
 		const minted = await resolveGenerators(component, env, name, (state.generatedEnv ??= {}));
 		if (minted) await saveState(projectDir, state);
 		// `up` took its `required:` values from the launching environment; read the
