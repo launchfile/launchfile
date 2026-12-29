@@ -19,6 +19,7 @@ import {
 	type NormalizedRequirement,
 	stripControlInline,
 } from "@launchfile/sdk";
+import { escapeForCompose } from "./compose-escape.js";
 import { missingSuppliedRefs } from "./resource-uses.js";
 
 /** One capability entry on one component, as the Launchfile declared it. */
@@ -38,7 +39,8 @@ export interface HostCapabilityRequest {
 }
 
 /**
- * The compose service fields a grant may set. List fields are unioned with
+ * The compose service fields a grant may set. Values are literal: write `$`,
+ * not `$$`; the provider escapes it for compose. List fields are unioned with
  * what the generator emitted. Scalar fields overwrite, and the last grant wins.
  * A grant that would make the service invalid (a named volume, or a second
  * mount on a container path already mounted) refuses the entry with that
@@ -416,7 +418,35 @@ const SCALAR_FIELDS = [
 ] as const;
 
 /**
- * Merge every grant into the assembled compose service, union for lists. A
+ * The grant as compose text: every string has its `$` escaped, so a grant
+ * reaches Docker as the caller wrote it and never picks up a value from the
+ * environment of the `docker compose` process.
+ */
+function grantForCompose(grant: HostCapabilityGrant): HostCapabilityGrant {
+	const escaped: HostCapabilityGrant = { ...grant };
+	for (const field of LIST_FIELDS) {
+		const values = grant[field];
+		if (values) escaped[field] = values.map(escapeForCompose);
+	}
+	if (grant.sysctls) {
+		escaped.sysctls = Object.fromEntries(
+			Object.entries(grant.sysctls).map(([key, value]) => [
+				key,
+				escapeForCompose(value),
+			]),
+		);
+	}
+	for (const field of ["user", "mem_limit", "cpus", "network_mode"] as const) {
+		const value = grant[field];
+		if (value !== undefined) escaped[field] = escapeForCompose(value);
+	}
+	return escaped;
+}
+
+/**
+ * Merge every grant into the assembled compose service, union for lists. The
+ * service holds compose text, so each grant is escaped before it is compared
+ * with what the service already has. A
  * grant that would make the service invalid (a named volume, or a second
  * mount on a container path already mounted) is not applied; its reason is
  * returned so the caller can refuse it. A
@@ -428,7 +458,7 @@ export function applyHostCapabilityGrants(
 	grants: HostCapabilityGrant[],
 ): string[] {
 	const rejected: string[] = [];
-	for (const grant of grants) {
+	for (const grant of grants.map(grantForCompose)) {
 		const mounted = mountedTargets(
 			Array.isArray(service.volumes) ? (service.volumes as string[]) : [],
 		);

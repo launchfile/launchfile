@@ -1464,14 +1464,22 @@ export function launchToCompose(
 			}
 
 			const build: Record<string, unknown> = {
-				context: isRemoteContext
-					? context
-					: resolvePath(opts.projectDir!, context),
+				context: escapeForCompose(
+					isRemoteContext ? context : resolvePath(opts.projectDir!, context),
+				),
 			};
 			if (component.build.dockerfile)
-				build.dockerfile = component.build.dockerfile;
-			if (component.build.target) build.target = component.build.target;
-			if (component.build.args) build.args = component.build.args;
+				build.dockerfile = escapeForCompose(component.build.dockerfile);
+			if (component.build.target)
+				build.target = escapeForCompose(component.build.target);
+			if (component.build.args) {
+				build.args = Object.fromEntries(
+					Object.entries(component.build.args).map(([key, value]) => [
+						key,
+						escapeForCompose(value),
+					]),
+				);
+			}
 			if (component.build.secrets?.length) {
 				warnings.push(
 					`${componentName}: build secrets are not yet supported by the docker provider — ignored`,
@@ -1480,10 +1488,10 @@ export function launchToCompose(
 			service.build = build;
 			// `image:` alongside `build:` names the built artifact (SPEC.md:
 			// "build + image — image is the name/tag for the resulting artifact").
-			if (component.image) service.image = component.image;
+			if (component.image) service.image = escapeForCompose(component.image);
 			builds.push(serviceName);
 		} else {
-			service.image = component.image;
+			service.image = escapeForCompose(component.image!);
 			images.push(component.image!);
 		}
 
@@ -1565,7 +1573,7 @@ export function launchToCompose(
 					};
 					const bind =
 						endpoint.bind && endpoint.bind !== "0.0.0.0"
-							? `${endpoint.bind}:`
+							? `${escapeForCompose(endpoint.bind)}:`
 							: "";
 					const proto = endpoint.protocol === "udp" ? "/udp" : "";
 					const mapping = `${bind}${hostPort}:${endpoint.port}${proto}`;
@@ -1922,7 +1930,7 @@ export function launchToCompose(
 						continue;
 					}
 					usedStorageKeys.add(bound.key);
-					svcVolumes.push(`${bound.path}:${vol.path}`);
+					svcVolumes.push(escapeForCompose(`${bound.path}:${vol.path}`));
 					storageBinds.push({
 						component: componentName,
 						volume: volName,
@@ -1933,7 +1941,7 @@ export function launchToCompose(
 					continue;
 				}
 				const namedVolume = `${serviceName}-${volName}`;
-				svcVolumes.push(`${namedVolume}:${vol.path}`);
+				svcVolumes.push(`${namedVolume}:${escapeForCompose(vol.path)}`);
 				volumes[namedVolume] = {};
 			}
 			if (svcVolumes.length > 0) {
