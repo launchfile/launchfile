@@ -27,6 +27,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node
 import { resolve, dirname } from "node:path";
 import { parse } from "yaml";
 import { readLaunch } from "../../../sdk/src/reader.ts";
+import { parseUrl } from "./cli-args.ts";
 import {
   InvalidResourcePortError,
   RESOURCE_PORT_TYPES,
@@ -48,6 +49,12 @@ const USAGE =
 // spelling: `--flag=<v>` or `--flag <v>`. They are pulled out before the
 // flag/positional split so a value is never mistaken for the app name.
 let appUrl: string | undefined;
+try {
+  appUrl = parseUrl(args);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
 let waitTimeoutArg: string | undefined;
 // Raw `<type>=<port>` pairs; the translator validates type and range and
 // throws `InvalidResourcePortError` for anything it refuses.
@@ -55,12 +62,9 @@ const resourcePorts: Record<string, number> = {};
 const rest: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]!;
-  if (arg.startsWith("--url=")) {
-    appUrl = arg.slice("--url=".length);
-    continue;
-  }
+  if (arg.startsWith("--url=") || arg.startsWith("--url ")) continue;
   if (arg === "--url") {
-    appUrl = args[++i];
+    i++;
     continue;
   }
   if (arg.startsWith("--wait-timeout=")) {
@@ -98,10 +102,6 @@ const dryRun = flags.has("--dry-run");
 
 if (!appName) {
   console.error(USAGE);
-  process.exit(1);
-}
-if (appUrl !== undefined && appUrl.length === 0) {
-  console.error("--url needs a value, e.g. --url https://app.example.test");
   process.exit(1);
 }
 
