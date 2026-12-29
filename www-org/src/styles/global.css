@@ -1001,7 +1001,8 @@
 
 /* ===== Heading Anchor Links ===== */
 .prose h2,
-.prose h3 {
+.prose h3,
+.prose h4 {
   position: relative;
 }
 
@@ -1017,6 +1018,7 @@
 
 .prose h2:hover .heading-anchor,
 .prose h3:hover .heading-anchor,
+.prose h4:hover .heading-anchor,
 .heading-anchor:focus {
   opacity: 1;
 }
