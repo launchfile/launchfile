@@ -2,48 +2,98 @@
  * `$app.*` must name the same public port on every provider that runs the same
  * Launchfile (P-5). Both reference providers answer it from the first
  * `exposed: true` endpoint (D-27) — docker in `app-url.ts`, macos-dev through
- * the port it allocates — and nothing asserted that the two agree.
+ * the port it allocates.
  *
- * The macos-dev half runs the real path: `allocatePorts` → `computeAppProperties`
- * → `buildResolverContext` → `writeAllEnvFiles`, so the resolved `$app.url` is
- * compared against the `PORT` the spawned process would actually bind.
+ * The second test runs `launchUp` against a temp project, so the resolved
+ * `$app.url` is compared with the `PORT` written for the process. Subprocesses
+ * and the process manager are mocked; port allocation, env resolution and the
+ * file write are real.
  */
 
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { computeAppProperties as dockerAppProperties } from "@launchfile/docker";
-import { readLaunch, resolveExpression } from "@launchfile/sdk";
-import { describe, expect, it } from "vitest";
-import {
-	buildResolverContext,
-	computeAppProperties,
-	writeAllEnvFiles,
-} from "../env-writer.js";
+import { readLaunch } from "@launchfile/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computeAppProperties } from "../env-writer.js";
 import { allocatePorts } from "../port-allocator.js";
 
-// The first entry is internal, the second is the public one. Reading provides[0]
-// answers 39000 here; reading the exposed endpoint answers 38080. Both sit above
-// the registered-port range, so the allocator finds them free on any machine.
-const TWO_ENDPOINT_FIXTURE = `
+vi.mock("../prereqs.js", () => ({
+	checkPrereqs: async () => ({ ok: true, missing: [] }),
+}));
+
+vi.mock("../runtimes/index.js", () => ({
+	getRuntimeInstaller: () => undefined,
+}));
+
+vi.mock("../shell.js", () => ({
+	shell: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+	shellOk: async () => true,
+	shellScript: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+}));
+
+vi.mock("../process-manager.js", () => ({
+	ProcessManager: class {
+		register() {}
+		async startAll() {}
+		async stopAll() {}
+		getRecordedProcesses() {
+			return {};
+		}
+	},
+}));
+
+const { launchUp } = await import("../provider.js");
+
+/** A port nothing holds: bound once by the OS on the wildcard address, then released. */
+async function freePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
+	const address = server.address();
+	if (address === null || typeof address === "string") throw new Error("no port");
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return address.port;
+}
+
+/** The first entry is internal, the second is the public one. */
+const twoEndpoints = (publicPort: number): string => `
 version: launch/v1
 name: cross-provider-fixture
 components:
   web:
-    image: web-like
+    runtime: node
+    commands: { start: "node web.js" }
     provides:
       - name: internal
         protocol: http
         port: 39000
       - name: public
         protocol: http
-        port: 38080
+        port: ${publicPort}
         exposed: true
+    env:
+      PUBLIC_URL: { default: $app.url }
 `;
 
 describe("$app.* agrees across providers (P-5, D-27)", () => {
+	let projectDir: string;
+
+	beforeEach(() => {
+		projectDir = mkdtempSync(join(tmpdir(), "cross-provider-"));
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		rmSync(projectDir, { recursive: true, force: true });
+	});
+
 	it("docker and macos-dev name the same port for the same file", async () => {
-		const launch = readLaunch(TWO_ENDPOINT_FIXTURE);
+		const publicPort = await freePort();
+		const launch = readLaunch(twoEndpoints(publicPort));
 
 		// macos-dev: no saved port, so the allocator runs the anchor rule this
 		// test exists for. A saved port takes the reuse branch above it, and the
@@ -55,28 +105,20 @@ describe("$app.* agrees across providers (P-5, D-27)", () => {
 		// declared exposed endpoint rather than from what macos-dev allocated.
 		const docker = dockerAppProperties(launch, undefined);
 
-		expect(docker.port).toBe(38080);
-		expect(macos.port).toBe(38080);
+		expect(docker.port).toBe(publicPort);
+		expect(macos.port).toBe(publicPort);
 		expect(macos.url).toBe(docker.url);
 		expect(macos.authority).toBe(docker.authority);
 	});
 
-	it("resolves $app.url to the port the process is told to bind", async () => {
-		const launch = readLaunch(TWO_ENDPOINT_FIXTURE);
-		const ports = await allocatePorts(launch.components, launch.name);
-		const app = computeAppProperties(launch, ports);
-		const context = buildResolverContext({}, ports, {}, app);
+	it("up writes $app.url and PORT as one number", async () => {
+		writeFileSync(join(projectDir, "Launchfile"), twoEndpoints(await freePort()));
 
-		const projectDir = await mkdtemp(join(tmpdir(), "cross-provider-"));
-		const envs = await writeAllEnvFiles(launch, context, {}, ports, projectDir, {});
+		await launchUp({ projectDir });
 
-		const resolvedPort = new URL(resolveExpression("$app.url", context)).port;
-		// The allocator may move off 8080 when it is taken, but $app.url and the
-		// process's own PORT must move together — they are one number.
-		expect(resolvedPort).toBe(String(ports.web));
-		expect(envs.web?.PORT).toBe(String(ports.web));
-
-		const written = await readFile(join(projectDir, ".launchfile", "env", "web.env"), "utf8");
-		expect(written).toContain(`PORT=${ports.web}`);
+		const written = readFileSync(join(projectDir, ".launchfile", "env", "web.env"), "utf8");
+		const port = /^PORT=(\d+)$/m.exec(written)?.[1];
+		expect(port).toBeDefined();
+		expect(written).toContain(`PUBLIC_URL=http://localhost:${port}\n`);
 	});
 });
