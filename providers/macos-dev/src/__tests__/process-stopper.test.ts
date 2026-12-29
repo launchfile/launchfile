@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	checkIdentity,
 	type RecordedProcess,
+	runningComponents,
 	type SignalFns,
 	stopProcess,
 	stopRecordedProcesses,
@@ -307,5 +308,28 @@ describe("real liveness via process.kill semantics", () => {
 			command: "true",
 		};
 		expect(await checkIdentity(rec, realLiveness)).toBe("dead");
+	});
+});
+
+describe("runningComponents", () => {
+	it("names live components and leaves out dead pids and recycled ones", async () => {
+		const startedAt = new Date("2026-10-01T10:00:00Z");
+		const record = (pid: number): RecordedProcess => ({
+			pid,
+			pgid: pid,
+			startedAt: startedAt.toISOString(),
+			command: "app",
+		});
+		const fns = fakeSignals({
+			alive: new Set([100, 300]),
+			startTimes: { 100: startedAt.getTime(), 300: startedAt.getTime() + 3_600_000 },
+		});
+		const running = await runningComponents(
+			{ web: record(100), worker: record(200), stale: record(300) },
+			fns,
+		);
+		expect([...running]).toEqual(["web"]);
+		// Only liveness probes: nothing is signalled.
+		expect(fns.sent.every((s) => s.signal === 0)).toBe(true);
 	});
 });

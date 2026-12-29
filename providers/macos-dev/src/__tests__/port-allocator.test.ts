@@ -1,19 +1,51 @@
 import { describe, it, expect } from "vitest";
+import { createSocket } from "node:dgram";
 import { createServer } from "node:net";
 import { allocatePort, allocatePorts } from "../port-allocator.js";
 
 /** Hold a real listener on `port` for the duration of `fn`. */
-async function occupying<T>(port: number, fn: () => Promise<T>): Promise<T> {
+async function occupying<T>(
+	port: number,
+	fn: () => Promise<T>,
+	address = "127.0.0.1",
+): Promise<T> {
 	const server = createServer();
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(port, "127.0.0.1", resolve);
+		server.listen(port, address, resolve);
 	});
 	try {
 		return await fn();
 	} finally {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
+}
+
+/** Hold a real UDP socket on a free port and pass that port to `fn`. */
+async function occupyingUdp<T>(
+	address: string,
+	fn: (port: number) => Promise<T>,
+): Promise<T> {
+	const socket = createSocket("udp4");
+	await new Promise<void>((resolve, reject) => {
+		socket.once("error", reject);
+		socket.bind(0, address, resolve);
+	});
+	try {
+		return await fn(socket.address().port);
+	} finally {
+		await new Promise<void>((resolve) => socket.close(() => resolve()));
+	}
+}
+
+/** A port nothing holds: bound once by the OS on the wildcard address, then released. */
+async function freePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
+	const address = server.address();
+	if (address === null || typeof address === "string") throw new Error("no port");
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return address.port;
 }
 
 describe("allocatePort", () => {
@@ -75,16 +107,17 @@ describe("allocatePorts", () => {
 
 describe("allocatePorts — the exposed endpoint anchors the port (D-27, P-5)", () => {
 	it("allocates the first exposed: true entry, not provides[0]", async () => {
+		const anchor = await freePort();
 		const components = {
 			api: {
 				provides: [
 					{ port: 9000 },
-					{ port: 8080, exposed: true },
+					{ port: anchor, exposed: true },
 				],
 			},
 		};
 		const ports = await allocatePorts(components, "anchor-test");
-		expect(ports.api).toBe(8080);
+		expect(ports.api).toBe(anchor);
 	});
 
 	it("keeps provides[0] when nothing is exposed", async () => {
@@ -111,5 +144,65 @@ describe("allocatePorts — the exposed endpoint anchors the port (D-27, P-5)", 
 		expect(ports.api).not.toBe(9000);
 		expect(ports.api).toBeGreaterThanOrEqual(10_000);
 		expect(ports.api).toBeLessThan(20_000);
+	});
+});
+
+describe("allocatePorts — a port is free only on loopback and the wildcard address (#704, P-5)", () => {
+	it("skips a declared tcp port held on the wildcard address", async () => {
+		const port = await freePort();
+		const ports = await occupying(
+			port,
+			() => allocatePorts({ api: { provides: [{ port, exposed: true }] } }, "wildcard-test"),
+			"0.0.0.0",
+		);
+		expect(ports.api).not.toBe(port);
+	});
+
+	it("skips a saved tcp port held on the wildcard address", async () => {
+		const port = await freePort();
+		const ports = await occupying(
+			port,
+			() => allocatePorts({ api: { provides: [{ port: 3000 }] } }, "wildcard-test", { api: port }),
+			"0.0.0.0",
+		);
+		expect(ports.api).not.toBe(port);
+	});
+
+	it("skips a udp port held on loopback or on the wildcard address", async () => {
+		for (const address of ["127.0.0.1", "0.0.0.0"]) {
+			await occupyingUdp(address, async (port) => {
+				const ports = await allocatePorts(
+					{ wg: { provides: [{ port, protocol: "udp", exposed: true }] } },
+					"udp-test",
+				);
+				expect(ports.wg).not.toBe(port);
+			});
+		}
+	});
+
+	it("keeps a tcp port whose number only a udp socket holds", async () => {
+		await occupyingUdp("0.0.0.0", async (port) => {
+			const ports = await allocatePorts(
+				{ api: { provides: [{ port, protocol: "http", exposed: true }] } },
+				"udp-test",
+			);
+			expect(ports.api).toBe(port);
+		});
+	});
+
+	it("keeps the saved port of a component whose own process is still running", async () => {
+		const port = await freePort();
+		const ports = await occupying(
+			port,
+			() =>
+				allocatePorts(
+					{ api: { provides: [{ port: 3000 }] } },
+					"own-port-test",
+					{ api: port },
+					new Set(["api"]),
+				),
+			"0.0.0.0",
+		);
+		expect(ports.api).toBe(port);
 	});
 });
