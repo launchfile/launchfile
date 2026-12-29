@@ -216,3 +216,14 @@ describe("httpsOriginSatisfied (D-60 rule 5)", () => {
 		);
 	});
 });
+
+describe("InvalidAppUrlError escapes the value it echoes (#695)", () => {
+	it.each([
+		["foo\nX", 'Invalid appUrl "foo\\nX": not a parseable absolute URL.'],
+		["\x1b[2J", 'Invalid appUrl "": not a parseable absolute URL.'],
+	])("keeps the echoed --url %j on the first line, with no ESC byte", (value, firstLine) => {
+		const message = refusalOf(value).message;
+		expect(message.split("\n")[0]).toBe(firstLine);
+		expect(message).not.toContain("\x1b");
+	});
+});

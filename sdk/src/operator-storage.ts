@@ -11,6 +11,7 @@
  * refusal wording live here, once.
  */
 
+import { stripControlInline } from "./errors.js";
 import type { NormalizedLaunch } from "./types.js";
 
 /** An operator-supplied path matched to a volume, with the key as it was typed. */
@@ -153,8 +154,10 @@ export class MissingOperatorStoragePathError extends Error {
 
 	constructor(binds: StorageBind[]) {
 		const lines = binds.map(
+			// `key` and `hostPath` are the operator's `--storage` text, escaped so
+			// each bind stays on its own line.
 			({ component, volume, key, hostPath }) =>
-				`  - ${component}: ${volume} — --storage ${key}=${hostPath}`,
+				`  - ${component}: ${volume} — --storage ${stripControlInline(key)}=${stripControlInline(hostPath)}`,
 		);
 		super(
 			(binds.length === 1

@@ -12,6 +12,7 @@
  * resolver (D-35) — the same single-definition rule, one module over.
  */
 
+import { stripControlInline } from "./errors.js";
 import { deriveAppUrlProperties } from "./resolver.js";
 
 /** URL delimiters that a userinfo run cannot cross. */
@@ -71,7 +72,8 @@ function maskUserinfo(text: string): string {
  * The constructor masks userinfo in the displayed value itself, so no refusal
  * path — including ones added later — can echo an embedded credential into
  * terminal output or diagnostics (D-18, CWE-532). Call sites pass the raw
- * value; masking is not their job.
+ * value; masking is not their job. The masked value is also escaped, so a
+ * newline or terminal escape typed into `--url` cannot forge a line.
  */
 export class InvalidAppUrlError extends Error {
 	/** An operator-fixable precondition, not a crash — see `ExpectedRefusal`. */
@@ -79,7 +81,7 @@ export class InvalidAppUrlError extends Error {
 
 	constructor(display: string, reason: string) {
 		super(
-			`Invalid appUrl "${maskUserinfo(display)}": ${reason}.\n` +
+			`Invalid appUrl "${stripControlInline(maskUserinfo(display))}": ${reason}.\n` +
 				"The publication URL must be an absolute http:// or https:// URL with no userinfo,\n" +
 				"query, or fragment (e.g. https://notes.example.com). Refusing to derive $app.* from\n" +
 				"it — a degraded or guessed value would configure the app with a wrong public\n" +

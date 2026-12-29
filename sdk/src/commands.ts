@@ -41,11 +41,11 @@ function readFile(path: string, fmt: ReturnType<typeof createFormatter>): string
 	} catch (err) {
 		const code = (err as NodeJS.ErrnoException).code;
 		if (code === "ENOENT") {
-			console.error(`${fmt.red("error:")} File not found: ${path}`);
+			console.error(`${fmt.red("error:")} File not found: ${stripControlInline(path)}`);
 		} else if (code === "EACCES") {
-			console.error(`${fmt.red("error:")} Permission denied: ${path}`);
+			console.error(`${fmt.red("error:")} Permission denied: ${stripControlInline(path)}`);
 		} else {
-			console.error(`${fmt.red("error:")} Could not read file: ${path}`);
+			console.error(`${fmt.red("error:")} Could not read file: ${stripControlInline(path)}`);
 		}
 		process.exit(1);
 	}
@@ -328,7 +328,7 @@ export function cmdValidate(path: string, opts: ValidateOpts = {}): ValidateResu
 			process.exit(1);
 		}
 
-		console.error(`${fmt.red("✗")} Validation failed: ${resolvedPath}`);
+		console.error(`${fmt.red("✗")} Validation failed: ${stripControlInline(resolvedPath)}`);
 		for (const e of errors) {
 			console.error(`  ${fmt.yellow("→")} ${e}`);
 		}
@@ -349,7 +349,7 @@ export function cmdInspect(path: string, opts: { noColor?: boolean } = {}): void
 		console.log(JSON.stringify(launch, null, 2));
 	} catch (err) {
 		const errors = formatZodErrors(err);
-		console.error(`${fmt.red("error:")} Failed to parse ${resolvedPath}`);
+		console.error(`${fmt.red("error:")} Failed to parse ${stripControlInline(resolvedPath)}`);
 		for (const e of errors) {
 			console.error(`  ${fmt.yellow("→")} ${e}`);
 		}

@@ -185,3 +185,18 @@ describe("MissingOperatorStoragePathError (D-50 rule 2, row 3)", () => {
 		expect(err.name).toBe("MissingOperatorStoragePathError");
 	});
 });
+
+describe("MissingOperatorStoragePathError escapes the operator's --storage text (#695)", () => {
+	const bind = { component: "default", volume: "music", containerPath: "/music" };
+
+	it.each([
+		["foo\nX", "  - default: music — --storage foo\\nX=/srv/foo\\nX"],
+		["\x1b[2J", "  - default: music — --storage =/srv/"],
+	])("prints the key and path of %j on one line, with no ESC byte", (bad, line) => {
+		const err = new MissingOperatorStoragePathError([
+			{ ...bind, key: bad, hostPath: `/srv/${bad}` },
+		]);
+		expect(err.message.split("\n")[1]).toBe(line);
+		expect(err.message).not.toContain("\x1b");
+	});
+});
