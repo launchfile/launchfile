@@ -251,6 +251,43 @@ components:
     // An unknown component degrades to "" (L-4), like any unresolved reference.
     expect(env.MISSING).toBe("");
   });
+
+  it.each([
+    ["http", "http://stack-api:4000"],
+    ["https", "https://stack-api:4000"],
+    ["ws", "ws://stack-api:4000"],
+    ["tcp", ""],
+    ["udp", ""],
+    ["grpc", ""],
+  ])("builds $components.<name>.url from a %s listener", (protocol, url) => {
+    // The first declared entry is the anchor whatever its `exposed` value, as
+    // on the Docker provider.
+    const env = envOf(
+      `version: launch/v1
+name: stack
+components:
+  api:
+    image: api-like
+    provides:
+      - protocol: ${protocol}
+        port: 4000
+        exposed: false
+      - protocol: http
+        port: 8080
+        exposed: true
+  web:
+    image: nginx:alpine
+    env:
+      API_URL:
+        default: "$components.api.url"
+      API_PORT:
+        default: "$components.api.port"
+`,
+      "stack-web",
+    );
+    expect(env.API_URL).toBe(url);
+    expect(String(env.API_PORT)).toBe("4000");
+  });
 });
 
 describe("host capabilities — refused, not silently deployed (D-44)", () => {

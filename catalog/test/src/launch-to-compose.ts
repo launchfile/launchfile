@@ -10,6 +10,7 @@ import { stringify } from "yaml";
 import {
   resolveExpression,
   isExpression,
+  primaryEndpointProperties,
   type ResolverContext,
 } from "../../../sdk/src/resolver.ts";
 import {
@@ -559,21 +560,13 @@ export function launchToCompose(launch: NormalizedLaunch, opts: ComposeOpts = {}
 
     // Register this component for $components.<name>.prop resolution, mirroring the
     // Docker provider (compose-generator.ts): the in-network address is the service
-    // hostname on the component's first exposed port. We use the provider's
-    // default-exposed semantics (`exposed !== false`) here — intentionally looser
-    // than the host-port mapping above (explicit `exposed` only) — because the goal
-    // is to predict what $components.* resolves to on a real provider, where any
-    // component is reachable by service name on the ports it declares. url is always
-    // http:// (the provider does the same); a component with no provides gets no
-    // entry and $components.<name>.* degrades to "".
-    const refPorts = (component.provides ?? []).filter((p) => p.exposed !== false);
-    if (refPorts.length > 0) {
-      const containerPort = refPorts[0]!.port;
-      components[componentName] = {
-        url: `http://${serviceName}:${containerPort}`,
-        host: serviceName,
-        port: containerPort,
-      };
+    // hostname on the first declared port, whatever its `exposed` value — that
+    // governs the host-port mapping above, not visibility between siblings (D-27).
+    // A component with no provides gets no entry and $components.<name>.* degrades
+    // to "".
+    const primary = component.provides?.[0];
+    if (primary) {
+      components[componentName] = primaryEndpointProperties(primary, serviceName);
     }
 
     // Environment variables
