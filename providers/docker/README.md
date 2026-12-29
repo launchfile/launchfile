@@ -28,13 +28,15 @@ You only need this to use the provider as a library. The `launchfile` CLI alread
 
 ## Timeout defaults
 
-Used when a command declares no `timeout:`, plus the health-gate budget on `up`, which no Launchfile field sets ([PROVIDERS.md §10](https://github.com/launchfile/launchfile/blob/main/spec/PROVIDERS.md)):
+Used when a command declares no `timeout:`, plus the health-gate budget on `up` ([PROVIDERS.md §10](https://github.com/launchfile/launchfile/blob/main/spec/PROVIDERS.md)):
 
-| Stage               | Default |
-|---------------------|---------|
-| `release`           | 10m     |
-| `bootstrap`         | 2m      |
-| health gate on `up` | 120s    |
+| Stage               | Default                                                                |
+|---------------------|------------------------------------------------------------------------|
+| `release`           | 10m                                                                    |
+| `bootstrap`         | 2m                                                                     |
+| health gate on `up` | per service: max(120s, start_period + retries × (interval + timeout)) |
+
+The health gate reads the durations of the healthcheck it wrote for each service, defaults included. The first service to run out of its own budget fails `up`, and the message names each such service and its budget. A `health` duration outside the grammar, such as `1m30s`, fails `up` and names the field.
 
 ## Using it as a library
 

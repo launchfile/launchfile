@@ -24,6 +24,9 @@ vi.mock("../shell.js", () => ({
 import { readLaunch } from "@launchfile/sdk";
 import { launchToCompose } from "../compose-generator.js";
 import {
+	HEALTH_TIMEOUT_MS,
+	type HealthOutcome,
+	healthBudgetMs,
 	healthFailureMessage,
 	healthPsArgs,
 	isContainerHealthy,
@@ -232,6 +235,14 @@ function psLines(...rows: Record<string, string | number>[]): string {
 
 describe("waitForHealth", () => {
 	const fast = { maxWaitMs: 30, pollIntervalMs: 1 };
+	/** The gate passed under `fast`. */
+	const passed: HealthOutcome = { ok: true, stuck: [], longestBudgetMs: 30 };
+	/** The gate failed under `fast`, with these services stuck at the 30ms floor. */
+	const stuckAt30 = (...services: string[]): HealthOutcome => ({
+		ok: false,
+		stuck: services.map((service) => ({ service, budgetMs: 30 })),
+		longestBudgetMs: 30,
+	});
 
 	it("fails a healthchecked service stuck at running with an empty Health", async () => {
 		const outcome = await waitForHealth("proj", "/tmp/compose.yaml", { web: true }, {
@@ -242,7 +253,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: false, stuck: ["web"] });
+		expect(outcome).toEqual(stuckAt30("web"));
 	});
 
 	it("passes a healthchecked service once its check reports healthy", async () => {
@@ -254,7 +265,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 	});
 
 	it("passes a running service that declares no check", async () => {
@@ -266,7 +277,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 	});
 
 	it("names only the stuck service when a sibling is already healthy", async () => {
@@ -281,7 +292,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: false, stuck: ["web"] });
+		expect(outcome).toEqual(stuckAt30("web"));
 	});
 
 	it("reports nothing running when no container ever appears", async () => {
@@ -290,7 +301,7 @@ describe("waitForHealth", () => {
 			ps: async () => ({ exitCode: 0, stdout: "" }),
 		});
 
-		expect(outcome).toEqual({ ok: false, stuck: [] });
+		expect(outcome).toEqual({ ok: false, stuck: [], longestBudgetMs: 30 });
 	});
 
 	it("passes a job in mayExit that exited 0", async () => {
@@ -303,7 +314,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 	});
 
 	it("fails and names a job in mayExit that exited non-zero", async () => {
@@ -316,7 +327,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: false, stuck: ["job"] });
+		expect(outcome).toEqual(stuckAt30("job"));
 	});
 
 	it("still gates a long-running service on its own state beside a finished job", async () => {
@@ -333,14 +344,14 @@ describe("waitForHealth", () => {
 			mayExit: ["job"],
 			ps: async () => rows("starting"),
 		});
-		expect(stuck).toEqual({ ok: false, stuck: ["db"] });
+		expect(stuck).toEqual(stuckAt30("db"));
 
-		const passed = await waitForHealth("proj", "/tmp/compose.yaml", { job: false, db: true }, {
+		const outcome = await waitForHealth("proj", "/tmp/compose.yaml", { job: false, db: true }, {
 			...fast,
 			mayExit: ["job"],
 			ps: async () => rows("healthy"),
 		});
-		expect(passed).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 	});
 
 	it("fails a job that exited 0 when it is not in mayExit", async () => {
@@ -352,7 +363,7 @@ describe("waitForHealth", () => {
 			}),
 		});
 
-		expect(outcome).toEqual({ ok: false, stuck: ["web"] });
+		expect(outcome).toEqual(stuckAt30("web"));
 	});
 
 	describe("an on-failure job beside a long-running service", () => {
@@ -380,20 +391,14 @@ components:
 			});
 
 		it("passes once the job exited 0", async () => {
-			expect(await gate({ State: "exited", Health: "", Service: "stack-seed", ExitCode: 0 })).toEqual({
-				ok: true,
-				stuck: [],
-			});
+			expect(await gate({ State: "exited", Health: "", Service: "stack-seed", ExitCode: 0 })).toEqual(passed);
 		});
 
 		it("keeps gating and names the job while it exits non-zero", async () => {
-			expect(await gate({ State: "exited", Health: "", Service: "stack-seed", ExitCode: 1 })).toEqual({
-				ok: false,
-				stuck: ["stack-seed"],
-			});
+			expect(await gate({ State: "exited", Health: "", Service: "stack-seed", ExitCode: 1 })).toEqual(stuckAt30("stack-seed"));
 			expect(
 				await gate({ State: "restarting", Health: "", Service: "stack-seed", ExitCode: 1 }),
-			).toEqual({ ok: false, stuck: ["stack-seed"] });
+			).toEqual(stuckAt30("stack-seed"));
 		});
 	});
 
@@ -402,7 +407,7 @@ components:
 
 		const outcome = await waitForHealth("proj", "/tmp/compose.yaml", { api: true }, fast);
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 		expect(shellCalls).toHaveLength(1);
 		expect(shellCalls[0]).toEqual([
 			"docker", "compose", "-p", "proj", "-f", "/tmp/compose.yaml", "ps", "--all", "--format", "json", "api",
@@ -424,27 +429,290 @@ components:
 			},
 		});
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toEqual(passed);
 		expect(calls).toBeGreaterThan(1);
 	});
 });
 
 describe("healthFailureMessage", () => {
-	it("names the services that never became healthy", () => {
-		expect(healthFailureMessage(["web"], 120)).toBe(
-			"component(s) web did not become healthy within 120s",
-		);
+	it("names the service that never became healthy and the budget it got", () => {
+		expect(
+			healthFailureMessage({
+				ok: false,
+				stuck: [{ service: "web", budgetMs: 120_000 }],
+				longestBudgetMs: 120_000,
+			}),
+		).toBe("component(s) did not become healthy: web within 120s");
 	});
 
-	it("names every stuck service when only some of them are stuck", () => {
+	it("names every stuck service with its own budget", () => {
 		// The common case: most of the project is up and one service is wedged.
-		// Saying "no component became healthy" here would be false.
-		expect(healthFailureMessage(["api", "worker"], 120)).toBe(
-			"component(s) api, worker did not become healthy within 120s",
-		);
+		// Saying "no component became healthy" here would be false, and once a
+		// file declares health durations the budgets differ per service.
+		expect(
+			healthFailureMessage({
+				ok: false,
+				stuck: [
+					{ service: "api", budgetMs: 135_000 },
+					{ service: "worker", budgetMs: 750_000 },
+				],
+				longestBudgetMs: 750_000,
+			}),
+		).toBe("component(s) did not become healthy: api within 135s, worker within 750s");
 	});
 
 	it("says nothing was running when no container ever reported", () => {
-		expect(healthFailureMessage([], 120)).toBe("no container was running after 120s");
+		expect(healthFailureMessage({ ok: false, stuck: [], longestBudgetMs: 120_000 })).toBe(
+			"no container was running after 120s",
+		);
+	});
+});
+
+/**
+ * The budget each service gets: max(floor, start_period + retries × (interval
+ * + timeout)) from the healthcheck the generator emitted — defaults applied —
+ * never from the raw `health:` block (#574).
+ */
+describe("healthBudgetMs", () => {
+	const component = (health: string) =>
+		launchToCompose(
+			readLaunch(`
+name: app
+components:
+  web:
+    image: alpine:3
+    provides:
+      - protocol: http
+        port: 8000
+    health:
+${health}
+`),
+		);
+
+	it("gives a posthog-shaped check start_period + retries × (interval + timeout)", () => {
+		const compose = component(`      path: /_health
+      start_period: 300s
+      interval: 10s
+      timeout: 5s
+      retries: 30`);
+
+		expect(compose.healthWindows["app-web"]).toEqual({
+			startPeriodMs: 300_000,
+			intervalMs: 10_000,
+			timeoutMs: 5_000,
+			retries: 30,
+		});
+		expect(healthBudgetMs(compose.healthWindows["app-web"])).toBe(750_000);
+	});
+
+	it("gives a default HTTP check 135s from the emitted defaults", () => {
+		// translateHealth fills in 60s start_period, 10s interval, 5s timeout,
+		// 5 retries: 60 + 5 × 15 = 135s, above the floor.
+		const compose = component("      path: /");
+
+		expect(healthBudgetMs(compose.healthWindows["app-web"])).toBe(135_000);
+	});
+
+	it("gives a default command check the 120s floor", () => {
+		// 30s start_period + 3 × (10s + 5s) = 75s is under the floor.
+		const compose = component("      command: test -f /ready");
+
+		expect(healthBudgetMs(compose.healthWindows["app-web"])).toBe(HEALTH_TIMEOUT_MS);
+	});
+
+	it("gives a service with no check the floor", () => {
+		expect(healthBudgetMs(undefined)).toBe(HEALTH_TIMEOUT_MS);
+		expect(healthBudgetMs(undefined, 30)).toBe(30);
+	});
+
+	it("never goes below the floor", () => {
+		expect(
+			healthBudgetMs({ startPeriodMs: 0, intervalMs: 1_000, timeoutMs: 1_000, retries: 1 }),
+		).toBe(HEALTH_TIMEOUT_MS);
+	});
+});
+
+/**
+ * Deadlines are read against an injected clock that each `ps` poll advances,
+ * so a 750s window is walked in milliseconds of real time.
+ */
+describe("waitForHealth per-service budgets", () => {
+	const stack = launchToCompose(
+		readLaunch(`
+name: stack
+components:
+  web:
+    image: alpine:3
+    provides:
+      - protocol: http
+        port: 80
+    health:
+      path: /
+  slow:
+    image: alpine:3
+    provides:
+      - protocol: http
+        port: 8000
+    health:
+      path: /_health
+      start_period: 300s
+      interval: 10s
+      timeout: 5s
+      retries: 30
+`),
+	);
+
+	/** A clock that moves `stepMs` on every poll, with the ps rows for that moment. */
+	function clockedPs(stepMs: number, rows: (t: number) => Record<string, string | number>[]) {
+		let t = 0;
+		return {
+			now: () => t,
+			ps: async () => {
+				const out = { exitCode: 0, stdout: psLines(...rows(t)) };
+				t += stepMs;
+				return out;
+			},
+			elapsed: () => t,
+		};
+	}
+
+	it("keeps waiting for a posthog-shaped service past 120s and passes when it turns healthy", async () => {
+		const clock = clockedPs(10_000, (t) => [
+			{ State: "running", Health: t < 400_000 ? "starting" : "healthy", Service: "stack-slow" },
+		]);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			{ "stack-slow": true },
+			{ pollIntervalMs: 1, healthWindows: stack.healthWindows, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome).toEqual({ ok: true, stuck: [], longestBudgetMs: 750_000 });
+		expect(clock.elapsed()).toBeGreaterThan(HEALTH_TIMEOUT_MS);
+	});
+
+	it("fails a posthog-shaped service only at its own 750s budget, and names it", async () => {
+		const clock = clockedPs(10_000, () => [
+			{ State: "running", Health: "starting", Service: "stack-slow" },
+		]);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			{ "stack-slow": true },
+			{ pollIntervalMs: 1, healthWindows: stack.healthWindows, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome).toEqual({
+			ok: false,
+			stuck: [{ service: "stack-slow", budgetMs: 750_000 }],
+			longestBudgetMs: 750_000,
+		});
+		expect(clock.elapsed()).toBeGreaterThanOrEqual(750_000);
+		expect(healthFailureMessage(outcome)).toBe(
+			"component(s) did not become healthy: stack-slow within 750s",
+		);
+	});
+
+	it("fails the fast service on its own deadline instead of waiting out the slow one", async () => {
+		const clock = clockedPs(5_000, () => [
+			{ State: "running", Health: "starting", Service: "stack-web" },
+			{ State: "running", Health: "starting", Service: "stack-slow" },
+		]);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			stack.healthchecks,
+			{ pollIntervalMs: 1, healthWindows: stack.healthWindows, now: clock.now, ps: clock.ps },
+		);
+
+		// web's default HTTP check gets 135s; the gate fails there, not at 750s.
+		expect(outcome).toEqual({
+			ok: false,
+			stuck: [{ service: "stack-web", budgetMs: 135_000 }],
+			longestBudgetMs: 750_000,
+		});
+		expect(clock.elapsed()).toBeLessThan(200_000);
+		expect(healthFailureMessage(outcome)).toBe(
+			"component(s) did not become healthy: stack-web within 135s",
+		);
+	});
+
+	it("lets the fast service pass and still gives the slow one its full window", async () => {
+		const clock = clockedPs(10_000, (t) => [
+			{ State: "running", Health: t < 50_000 ? "starting" : "healthy", Service: "stack-web" },
+			{ State: "running", Health: t < 600_000 ? "starting" : "healthy", Service: "stack-slow" },
+		]);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			stack.healthchecks,
+			{ pollIntervalMs: 1, healthWindows: stack.healthWindows, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome).toEqual({ ok: true, stuck: [], longestBudgetMs: 750_000 });
+		expect(clock.elapsed()).toBeGreaterThanOrEqual(600_000);
+	});
+
+	it("names both services with their own budgets when neither ever comes up", async () => {
+		const clock = clockedPs(10_000, () => [
+			{ State: "running", Health: "starting", Service: "stack-web" },
+			{ State: "running", Health: "starting", Service: "stack-slow" },
+		]);
+		// web is already stuck at 135s. Hold the gate open to show the message
+		// that names every budget when the whole stack is late: give web the
+		// slow service's window too.
+		const slowWindow = stack.healthWindows["stack-slow"];
+		if (!slowWindow) throw new Error("stack-slow lost its healthcheck");
+		const windows = { ...stack.healthWindows, "stack-web": slowWindow };
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			stack.healthchecks,
+			{ pollIntervalMs: 1, healthWindows: windows, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome.ok).toBe(false);
+		expect(healthFailureMessage(outcome)).toBe(
+			"component(s) did not become healthy: stack-web within 750s, stack-slow within 750s",
+		);
+	});
+
+	it("waits for a container to appear for as long as the longest budget", async () => {
+		const clock = clockedPs(10_000, () => []);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			stack.healthchecks,
+			{ pollIntervalMs: 1, healthWindows: stack.healthWindows, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome).toEqual({ ok: false, stuck: [], longestBudgetMs: 750_000 });
+		expect(clock.elapsed()).toBeGreaterThanOrEqual(750_000);
+		expect(healthFailureMessage(outcome)).toBe("no container was running after 750s");
+	});
+
+	it("gives a service with no window the floor, and maxWaitMs moves the floor", async () => {
+		const clock = clockedPs(1_000, () => [
+			{ State: "running", Health: "", Service: "stack-web" },
+		]);
+
+		const outcome = await waitForHealth(
+			"proj",
+			"/tmp/compose.yaml",
+			{ "stack-web": true },
+			{ pollIntervalMs: 1, maxWaitMs: 5_000, now: clock.now, ps: clock.ps },
+		);
+
+		expect(outcome).toEqual({
+			ok: false,
+			stuck: [{ service: "stack-web", budgetMs: 5_000 }],
+			longestBudgetMs: 5_000,
+		});
 	});
 });

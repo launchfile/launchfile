@@ -25,6 +25,7 @@ import {
 	type NormalizedLaunch,
 	type NormalizedRequirement,
 	namedDatabase,
+	parseDurationMs,
 	RESOURCE_PROPERTY_VOCABULARY,
 	type ResolverContext,
 	resolveExpression,
@@ -99,6 +100,20 @@ interface ComposeHealthcheck {
 	timeout: string;
 	retries: number;
 	start_period?: string;
+}
+
+/**
+ * The durations of one emitted `healthcheck:` block, in milliseconds, with
+ * its retry count. Docker marks the container unhealthy only after
+ * `start_period` has passed and `retries` consecutive checks have failed, each
+ * costing up to `interval + timeout`; the health gate sizes its wait from the
+ * same numbers, so the gate and Docker agree on how long a service gets.
+ */
+export interface HealthWindow {
+	startPeriodMs: number;
+	intervalMs: number;
+	timeoutMs: number;
+	retries: number;
 }
 
 function randomPassword(): string {
@@ -1078,6 +1093,14 @@ export interface ComposeResult {
 	 */
 	healthchecks: Record<string, boolean>;
 	/**
+	 * The durations of each emitted `healthcheck:` block, keyed like
+	 * `healthchecks` and present only for services that carry one. Read after
+	 * `translateHealth` defaults and backing-service checks, so the health gate
+	 * budgets from what the container's own check does (#574), never from the
+	 * raw `health:` block.
+	 */
+	healthWindows: Record<string, HealthWindow>;
+	/**
 	 * Compose service names whose `restart` resolves to `no` or `on-failure`:
 	 * under either policy an exit 0 is the end state, not a crash (D-70). The
 	 * health gate passes such a service once it has exited 0, where every other
@@ -1094,7 +1117,7 @@ export interface ComposeResult {
 	 * *Rejected* block forbids. A deploying verb reads this field and fails.
 	 * `launchToCompose` itself never degrades Launchfile content into a wrong
 	 * value — it is exported public API and a pure generator, and it throws in
-	 * exactly three cases, all "refuse, never degrade". A malformed
+	 * exactly four cases, all "refuse, never degrade". A malformed
 	 * `opts.appUrl`, an orchestrator input no `$app.*` can be correctly
 	 * derived from, throws `InvalidAppUrlError` before any generation (#290).
 	 * A `$<resource>.<use>.<property>` reference on an entry that declares
@@ -1103,7 +1126,10 @@ export interface ComposeResult {
 	 * silent cross-tenant failure `uses` exists to prevent.
 	 * An expression path `parseDotPath` splits into more than 10 dot or
 	 * bracket segments throws a plain `Error`, not an SDK error class, so a
-	 * caller that catches by type must also catch `Error`.
+	 * caller that catches by type must also catch `Error`. A `health`
+	 * duration outside the D-48 grammar throws a plain `Error` naming the
+	 * component and field: the provider never substitutes a default for an
+	 * unparseable value (PROVIDERS.md §10 rule 10).
 	 */
 	unsuppliedRequired: UnsuppliedRequiredVar[];
 	/**
@@ -2041,6 +2067,14 @@ export function launchToCompose(
 				service.healthcheck !== undefined,
 			]),
 		),
+		// Every `healthcheck` a service carries was written above as a
+		// ComposeHealthcheck, by translateHealth or a backing-service definition.
+		healthWindows: Object.fromEntries(
+			Object.entries(services).flatMap(([name, service]): [string, HealthWindow][] => {
+				const check = service.healthcheck as ComposeHealthcheck | undefined;
+				return check ? [[name, healthWindow(name, check)]] : [];
+			}),
+		),
 		mayExit,
 		unsuppliedRequired,
 		storageBinds,
@@ -2292,6 +2326,24 @@ function namedDatabasesInitSql(
 		}
 	}
 	return `${lines.join("\n")}\n`;
+}
+
+/** The durations of an emitted check, parsed with the D-48 grammar. */
+function healthWindow(serviceName: string, check: ComposeHealthcheck): HealthWindow {
+	const ms = (field: "interval" | "timeout" | "start_period", value: string): number => {
+		try {
+			return parseDurationMs(value);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			throw new Error(`${serviceName}: health.${field}: ${reason}`);
+		}
+	};
+	return {
+		startPeriodMs: check.start_period === undefined ? 0 : ms("start_period", check.start_period),
+		intervalMs: ms("interval", check.interval),
+		timeoutMs: ms("timeout", check.timeout),
+		retries: check.retries,
+	};
 }
 
 function translateHealth(

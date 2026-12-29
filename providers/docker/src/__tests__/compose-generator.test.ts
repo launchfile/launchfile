@@ -1631,3 +1631,101 @@ ${healthYaml}
 		expect(healthTest("  command: pg_isready")).toBe("CMD-SHELL pg_isready");
 	});
 });
+
+describe("ComposeResult.healthWindows", () => {
+	/**
+	 * The health gate budgets each service from this map (#574), so it must
+	 * carry exactly the durations the emitted `healthcheck:` block carries —
+	 * for backing services as much as components — and nothing for a service
+	 * that has no block.
+	 */
+	function assertAgreesWithYaml(result: ReturnType<typeof launchToCompose>): void {
+		const doc = parse(result.yaml) as {
+			services: Record<
+				string,
+				{ healthcheck?: { interval: string; timeout: string; retries: number; start_period?: string } }
+			>;
+		};
+		const checked = Object.entries(doc.services).filter(([, svc]) => svc.healthcheck);
+		expect(Object.keys(result.healthWindows).sort()).toEqual(checked.map(([name]) => name).sort());
+		for (const [name, svc] of checked) {
+			const check = svc.healthcheck;
+			if (!check) throw new Error(`${name} lost its healthcheck`);
+			expect(result.healthWindows[name]).toEqual({
+				startPeriodMs: check.start_period === undefined ? 0 : parseSeconds(check.start_period),
+				intervalMs: parseSeconds(check.interval),
+				timeoutMs: parseSeconds(check.timeout),
+				retries: check.retries,
+			});
+		}
+	}
+
+	/** Every emitted compose duration is whole seconds. */
+	function parseSeconds(value: string): number {
+		const match = /^(\d+)s$/.exec(value);
+		if (!match) throw new Error(`unexpected compose duration ${value}`);
+		return Number(match[1]) * 1000;
+	}
+
+	it("carries the emitted durations for components and backing services (ghost)", async () => {
+		const launch = await loadApp("ghost");
+		const result = launchToCompose(launch);
+
+		assertAgreesWithYaml(result);
+		expect(Object.keys(result.healthWindows).length).toBeGreaterThan(1);
+	});
+
+	it("reads the declared durations after translateHealth defaults", () => {
+		const result = launchToCompose(
+			readLaunch(`
+name: app
+components:
+  web:
+    image: alpine:3
+    provides:
+      - protocol: http
+        port: 8000
+    health:
+      path: /_health
+      start_period: 300s
+      retries: 30
+`),
+		);
+
+		// interval and timeout come from translateHealth's defaults.
+		expect(result.healthWindows["app-web"]).toEqual({
+			startPeriodMs: 300_000,
+			intervalMs: 10_000,
+			timeoutMs: 5_000,
+			retries: 30,
+		});
+	});
+
+	it("has no entry for a service without a healthcheck", async () => {
+		const launch = await loadApp("miniflux");
+		const result = launchToCompose(launch);
+
+		assertAgreesWithYaml(result);
+		for (const [name, declared] of Object.entries(result.healthchecks)) {
+			expect(name in result.healthWindows).toBe(declared);
+		}
+	});
+
+	it("refuses a health duration outside the D-48 grammar, naming the field", () => {
+		// PROVIDERS.md §10 rule 10: never substitute a default for an
+		// unparseable declared value.
+		expect(() =>
+			launchToCompose(
+				readLaunch(`
+name: app
+components:
+  web:
+    image: alpine:3
+    health:
+      path: /
+      start_period: 5 minutes
+`),
+			),
+		).toThrow(/app-web: health\.start_period: invalid duration "5 minutes"/);
+	});
+});

@@ -17,6 +17,7 @@ export { type BootstrapResult, dockerBootstrap } from "./bootstrap.js";
 export {
 	type ComposeOpts,
 	type ComposeResult,
+	type HealthWindow,
 	type InitOnlyDatabases,
 	type InitOnlyExtensions,
 	launchToCompose,
@@ -51,7 +52,10 @@ export {
 	type ForeignSourceDetails,
 	ForeignSourceError,
 	HEALTH_TIMEOUT_MS,
+	type HealthOutcome,
+	healthBudgetMs,
 	MissingOperatorStoragePathError,
+	type StuckService,
 	UnboundOperatorStorageError,
 	UnsuppliedRequiredEnvError,
 } from "./provider.js";

@@ -21,9 +21,9 @@ import { shell } from "../../shell.js";
 const ENABLED = process.env.LAUNCHFILE_DOCKER_E2E === "1";
 
 /**
- * A shortened gate budget, passed only here. `up` itself always uses
- * HEALTH_TIMEOUT_MS: the budget is provider-side (D-48, P-11), so nothing
- * shipped can change it.
+ * A shortened floor, passed only here, with no `healthWindows`, so every
+ * service gets exactly this budget. `up` passes the emitted windows and keeps
+ * HEALTH_TIMEOUT_MS as the floor.
  */
 const BUDGET = { maxWaitMs: 15_000, pollIntervalMs: 250 } as const;
 
@@ -188,7 +188,7 @@ describe.skipIf(!ENABLED)("docker health gate against a real daemon", () => {
 			BUDGET,
 		);
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toMatchObject({ ok: true, stuck: [] });
 	}, 60_000);
 
 	it("passes a running container that declares no health check", async () => {
@@ -202,7 +202,7 @@ describe.skipIf(!ENABLED)("docker health gate against a real daemon", () => {
 			BUDGET,
 		);
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toMatchObject({ ok: true, stuck: [] });
 	}, 60_000);
 
 	it("fails a crash-looping container and names it as stuck", async () => {
@@ -217,7 +217,9 @@ describe.skipIf(!ENABLED)("docker health gate against a real daemon", () => {
 		);
 
 		expect(outcome.ok).toBe(false);
-		expect(outcome.stuck).toEqual(["lf-e2e-crash-loop"]);
+		expect(outcome.stuck.map((s) => s.service)).toEqual([
+			"lf-e2e-crash-loop",
+		]);
 		// The failure is the crash loop, not a container that never started.
 		expect(await restartCount(app)).toBeGreaterThan(0);
 	}, 60_000);
@@ -233,7 +235,7 @@ describe.skipIf(!ENABLED)("docker health gate against a real daemon", () => {
 			BUDGET,
 		);
 
-		expect(outcome).toEqual({ ok: true, stuck: [] });
+		expect(outcome).toMatchObject({ ok: true, stuck: [] });
 		// Its check failed before it passed, so the gate waited through failing
 		// probes rather than catching it already healthy.
 		const codes = await probeExitCodes(app);

@@ -16,15 +16,17 @@ A Launchfile provider that runs apps via Docker Compose. Generates a docker-comp
 
 ## Timeout defaults (PROVIDERS.md §10.10)
 
-Budgets applied when a command declares no `timeout:`, plus the health-gate budget on `up`, which no Launchfile field can set:
+Budgets applied when a command declares no `timeout:`, plus the health-gate budget on `up`, which follows each service's emitted `healthcheck:` and never drops below the floor:
 
-| Stage               | Default |
-|---------------------|---------|
-| `release`           | 10m     |
-| `bootstrap`         | 2m      |
-| health gate on `up` | 120s    |
+| Stage               | Default                                                                                            |
+|---------------------|----------------------------------------------------------------------------------------------------|
+| `release`           | 10m                                                                                                |
+| `bootstrap`         | 2m                                                                                                 |
+| health gate on `up` | per service: max(120s, start_period + retries × (interval + timeout)) from the emitted healthcheck |
 
-An unparseable declared `timeout` is surfaced, never silently replaced: `release` fails the deploy, `bootstrap` reports the failure to the invoker.
+An unparseable declared `timeout` is surfaced, never silently replaced: `release` fails the deploy, `bootstrap` reports the failure to the invoker. An unparseable `health` duration fails compose generation, naming the component and field.
+
+Each service is gated on its own budget, so a fast-failing service fails `up` on its own deadline instead of waiting out a slow sibling's window. The failure message names every stuck service with the budget it got.
 
 When the health-gate budget expires, `up` fails and **the containers are left running** so you can inspect what never came up — `launchfile status`, `launchfile logs`, and `launchfile down` all still reach them. Run `launchfile down --destroy` to clear a failed deployment.
 

@@ -40,6 +40,7 @@ import { ownPublishedSlots } from "./own-ports.js";
 import { allocatePorts } from "./port-allocator.js";
 import {
 	launchToCompose,
+	type HealthWindow,
 	type InitOnlyDatabases,
 	type InitOnlyExtensions,
 	type StorageBind,
@@ -887,12 +888,10 @@ export async function dockerUp(source: string, opts: DockerUpOpts = {}): Promise
 			withSpan("up:health", { project }, async () => {
 				const health = await waitForHealth(project, composeFile, result.healthchecks, {
 					mayExit: result.mayExit,
+					healthWindows: result.healthWindows,
 				});
 				if (!health.ok) {
-					const message = healthFailureMessage(
-						health.stuck,
-						HEALTH_TIMEOUT_MS / 1000,
-					);
+					const message = healthFailureMessage(health);
 					log.warn({ project, stuck: health.stuck }, "health check timed out");
 					console.error(`  ! ${message}`);
 					console.error("    Containers are left running. Inspect them with: launchfile status / launchfile logs");
@@ -1032,39 +1031,74 @@ export async function dockerList(): Promise<void> {
 // --- Helpers ---
 
 /**
- * How long `up` waits for every container to report healthy before it fails the
- * invocation. A provider-side budget: D-48 binds the *disposition* of the
- * failure, not the number of seconds (P-11).
+ * The floor of the health gate on `up`: the budget a service with no
+ * `healthcheck:` gets, and the least any checked service gets. A checked
+ * service's own window ({@link healthBudgetMs}) can only raise it. A
+ * provider-side budget: D-48 binds the *disposition* of the failure, not the
+ * number of seconds (P-11).
  */
 export const HEALTH_TIMEOUT_MS = 120_000;
 
 /**
+ * How long the gate waits for one service before it counts as stuck:
+ * `max(floor, start_period + retries × (interval + timeout))`.
+ *
+ * The gate polls from the moment `compose up` returns, so `start_period` is
+ * part of the wait. After it, Docker needs `retries` consecutive failures to
+ * mark the container unhealthy, each costing up to `interval + timeout`; a
+ * gate that stopped earlier would fail a deploy the container's own check had
+ * not given up on (#574, SPEC.md § health). The floor keeps every deploy that
+ * passes today passing, and is the whole budget when `window` is absent.
+ */
+export function healthBudgetMs(
+	window: HealthWindow | undefined,
+	floorMs: number = HEALTH_TIMEOUT_MS,
+): number {
+	if (window === undefined) return floorMs;
+	const declared =
+		window.startPeriodMs + window.retries * (window.intervalMs + window.timeoutMs);
+	return Math.max(floorMs, declared);
+}
+
+/** One service the health gate gave up on, and the budget it got. */
+export interface StuckService {
+	service: string;
+	budgetMs: number;
+}
+
+/**
  * What the health poll saw when it stopped waiting.
  *
- * `stuck` holds the compose service names that never reached
- * healthy-and-running, taken from the last poll that saw any container at all.
- * It is empty when the gate passed, and also when no container ever reported —
- * the two are told apart by `ok`.
+ * `stuck` holds the compose services that were still not healthy-and-running
+ * when their own budget ran out, taken from the last poll that saw any
+ * container at all. It is empty when the gate passed, and also when no
+ * container ever reported — the two are told apart by `ok`. `longestBudgetMs`
+ * is the most any service was given, which is how long the gate waits for a
+ * container to appear at all.
  */
 export interface HealthOutcome {
 	ok: boolean;
-	stuck: readonly string[];
+	stuck: readonly StuckService[];
+	longestBudgetMs: number;
 }
 
 /**
  * What a health-gate timeout says, in the record and on stderr.
  *
- * The stuck services are named. "No component became healthy" is untrue whenever
+ * Every stuck service is named with the budget it got — budgets differ per
+ * service once a file declares `health:` durations — so "did not become
+ * healthy" is actionable. "No component became healthy" is untrue whenever
  * four of five are healthy and one is stuck — the ordinary case — and this is
  * the record built to hold the useful facts about a failure.
  */
-export function healthFailureMessage(
-	stuck: readonly string[],
-	seconds: number,
-): string {
-	return stuck.length > 0
-		? `component(s) ${stuck.join(", ")} did not become healthy within ${seconds}s`
-		: `no container was running after ${seconds}s`;
+export function healthFailureMessage(outcome: HealthOutcome): string {
+	if (outcome.stuck.length === 0) {
+		return `no container was running after ${outcome.longestBudgetMs / 1000}s`;
+	}
+	const named = outcome.stuck
+		.map((s) => `${s.service} within ${s.budgetMs / 1000}s`)
+		.join(", ");
+	return `component(s) did not become healthy: ${named}`;
 }
 
 /** A row of `docker compose ps --format json`, as the health gate reads it. */
@@ -1158,7 +1192,10 @@ export function healthPsArgs(
 }
 
 export interface WaitForHealthOpts {
-	/** Total budget. Defaults to {@link HEALTH_TIMEOUT_MS}. */
+	/**
+	 * The budget floor, and the whole budget for a service with no window.
+	 * Defaults to {@link HEALTH_TIMEOUT_MS}; tests lower it.
+	 */
 	maxWaitMs?: number;
 	/** Gap between polls. Defaults to 3s. */
 	pollIntervalMs?: number;
@@ -1166,6 +1203,13 @@ export interface WaitForHealthOpts {
 	ps?: ComposePs;
 	/** Services that pass by exiting 0 (`ComposeResult.mayExit`). */
 	mayExit?: readonly string[];
+	/**
+	 * Each checked service's emitted healthcheck durations
+	 * (`ComposeResult.healthWindows`). A service absent here gets the floor.
+	 */
+	healthWindows?: Readonly<Record<string, HealthWindow>>;
+	/** The clock the deadlines are read against. Defaults to `Date.now`. */
+	now?: () => number;
 }
 
 export async function waitForHealth(
@@ -1175,7 +1219,7 @@ export async function waitForHealth(
 	opts: WaitForHealthOpts = {},
 ): Promise<HealthOutcome> {
 	const log = getLogger();
-	const maxWait = opts.maxWaitMs ?? HEALTH_TIMEOUT_MS;
+	const floorMs = opts.maxWaitMs ?? HEALTH_TIMEOUT_MS;
 	const pollInterval = opts.pollIntervalMs ?? 3_000;
 	const ps: ComposePs =
 		opts.ps ??
@@ -1185,11 +1229,23 @@ export async function waitForHealth(
 				silent: true,
 			}));
 	const mayExit = new Set(opts.mayExit ?? []);
-	const start = Date.now();
-	let stuck: string[] = [];
+	const now = opts.now ?? Date.now;
 
-	while (Date.now() - start < maxWait) {
-		const elapsed = Date.now() - start;
+	// Each service has its own deadline. A service that is still not healthy
+	// when its own budget runs out is stuck, and the gate fails then — it does
+	// not wait out a slow sibling's longer window first. A row the generator
+	// did not emit gets the floor, like a service with no check.
+	const budgetOf = (service: string): number =>
+		healthBudgetMs(opts.healthWindows?.[service], floorMs);
+	const longestBudgetMs = Math.max(
+		floorMs,
+		...Object.keys(healthchecks).map(budgetOf),
+	);
+	const start = now();
+	let stuck: StuckService[] = [];
+
+	while (now() - start < longestBudgetMs) {
+		const elapsed = now() - start;
 		log.trace({ elapsed, project }, "health poll");
 
 		const result = await ps();
@@ -1201,7 +1257,7 @@ export async function waitForHealth(
 
 		// Parse container status — each line is a JSON object
 		const lines = result.stdout.trim().split("\n").filter(Boolean);
-		const unhealthy: string[] = [];
+		const unhealthy: StuckService[] = [];
 		let hasContainers = false;
 
 		for (const line of lines) {
@@ -1209,7 +1265,8 @@ export async function waitForHealth(
 				const container = JSON.parse(line) as PsContainer;
 				hasContainers = true;
 				if (!isContainerHealthy(container, healthchecks, mayExit)) {
-					unhealthy.push(container.Service || container.Name || "(unnamed container)");
+					const service = container.Service || container.Name || "(unnamed container)";
+					unhealthy.push({ service, budgetMs: budgetOf(service) });
 				}
 			} catch {
 				// Skip unparseable lines
@@ -1217,14 +1274,16 @@ export async function waitForHealth(
 		}
 
 		if (hasContainers) {
-			if (unhealthy.length === 0) return { ok: true, stuck: [] };
+			if (unhealthy.length === 0) return { ok: true, stuck: [], longestBudgetMs };
 			stuck = unhealthy;
+			const expired = unhealthy.filter((s) => now() - start >= s.budgetMs);
+			if (expired.length > 0) return { ok: false, stuck: expired, longestBudgetMs };
 		}
 
 		await new Promise((r) => setTimeout(r, pollInterval));
 	}
 
-	return { ok: false, stuck };
+	return { ok: false, stuck, longestBudgetMs };
 }
 
 /** The component a ports-map key belongs to (`caddy:https` → `caddy`). */
