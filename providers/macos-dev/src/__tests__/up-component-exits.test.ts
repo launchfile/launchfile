@@ -80,6 +80,8 @@ describe("launchUp fails the invocation when a component exits before coming up 
 			expect(err.context.disposition).toBe("failed-invocation");
 			expect(err.context.provider).toBe("macos-dev");
 			expect(err.context.app).toBe("app");
+			// The tail is read after the exit, so it holds the component's own output.
+			expect(err.context.serviceLogs).toEqual({ default: expect.stringContaining("boom") });
 		}
 
 		expect(logged.join("\n")).not.toContain("All components started");
